@@ -107,14 +107,27 @@ public static class AppPaths
         Directory.CreateDirectory(ToolsDir);
     }
 
+    private static readonly object LogGate = new();
+    private static bool _logDirOk;
+    /// <summary>Acima disso o hub.log vira hub.log.1 (uma geração): antes crescia sem limite.</summary>
+    private const long LogMaxBytes = 5 * 1024 * 1024;
+
     public static void Log(string msg)
     {
         try
         {
-            Ensure();
-            File.AppendAllText(LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {msg}{Environment.NewLine}");
+            // Um gate só: AppendAllText de duas threads ao mesmo tempo dá IOException (arquivo em
+            // uso) e a linha se perdia no catch.
+            lock (LogGate)
+            {
+                if (!_logDirOk) { Ensure(); _logDirOk = true; }
+                var info = new FileInfo(LogFile);
+                if (info.Exists && info.Length > LogMaxBytes)
+                    File.Move(LogFile, LogFile + ".1", overwrite: true);
+                File.AppendAllText(LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {msg}{Environment.NewLine}");
+            }
         }
-        catch { /* log nunca derruba o app */ }
+        catch { _logDirOk = false; /* log nunca derruba o app */ }
     }
 }
 

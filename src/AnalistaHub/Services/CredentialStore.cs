@@ -30,8 +30,13 @@ public static class CredentialStore
                     var protectedBytes = File.ReadAllBytes(FilePath);
                     var plain = ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser);
                     var json = Encoding.UTF8.GetString(plain);
-                    _cache = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(json)
-                             ?? new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+                    var lido = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(json);
+                    // O desserializador cria dicionários com comparador padrão (sensível a caixa); o
+                    // resto da classe assume OrdinalIgnoreCase. Reconstrói para manter a mesma regra
+                    // antes e depois de reiniciar o app.
+                    _cache = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var (ferramenta, campos) in lido ?? new())
+                        _cache[ferramenta] = new Dictionary<string, string>(campos ?? new(), StringComparer.OrdinalIgnoreCase);
                 }
             }
             catch (Exception ex)
@@ -92,7 +97,11 @@ public static class CredentialStore
             AppPaths.Ensure();
             var json = JsonSerializer.Serialize(_cache);
             var protectedBytes = ProtectedData.Protect(Encoding.UTF8.GetBytes(json), null, DataProtectionScope.CurrentUser);
-            File.WriteAllBytes(FilePath, protectedBytes);
+            // Gravação atômica: arquivo truncado (antivírus, disco cheio, queda) não pode ser lido,
+            // EnsureLoaded começaria vazio e o próximo Save apagaria todas as credenciais.
+            var tmp = FilePath + ".tmp";
+            File.WriteAllBytes(tmp, protectedBytes);
+            File.Move(tmp, FilePath, overwrite: true);
         }
         catch (Exception ex)
         {

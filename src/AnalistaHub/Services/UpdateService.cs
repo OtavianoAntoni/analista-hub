@@ -173,6 +173,9 @@ public static class UpdateService
             }
             else
             {
+                if (!IsAllowedRemote(feed))
+                    return (null, "canal recusado: só HTTPS (HTTP puro permite trocar o pacote no caminho)");
+
                 using var http = CreateClient();
                 using var resp = await http.GetAsync(feed, HttpCompletionOption.ResponseHeadersRead, ct);
 
@@ -193,7 +196,8 @@ public static class UpdateService
                 return (null, "manifesto inválido (sem campo \"version\")");
 
             var latest = Normalize(manifest.Version);
-            if (!IsNewer(latest, current))
+            // "2.5.0-beta" normalizava para "2.5.0" e era oferecida como versão final.
+            if (IsPreRelease(manifest.Version) || !IsNewer(latest, current))
                 return (new UpdateCheck
                 {
                     Ok = true, Channel = canal.Name, ChannelFeed = feed, CurrentVersion = current,
@@ -268,6 +272,9 @@ public static class UpdateService
             }
             else
             {
+                if (!IsAllowedRemote(location))
+                    throw new InvalidDataException("Pacote recusado: o endereço não é HTTPS — " + location);
+
                 using var http = CreateClient();
                 using var resp = await http.GetAsync(location, HttpCompletionOption.ResponseHeadersRead, ct);
                 resp.EnsureSuccessStatusCode();
@@ -412,11 +419,11 @@ public static class UpdateService
             "set \"ROBOCOPY=%SYS%\\robocopy.exe\"",
             "set \"PING=%SYS%\\PING.EXE\"",
             $"set \"PID={pid}\"",
-            $"set \"SRC={payload}\"",
-            $"set \"DST={install}\"",
-            $"set \"EXE={exe}\"",
-            $"set \"LOG={log}\"",
-            $"set \"UPD={versionDir}\"",
+            $"set \"SRC={Cmd(payload)}\"",
+            $"set \"DST={Cmd(install)}\"",
+            $"set \"EXE={Cmd(exe)}\"",
+            $"set \"LOG={Cmd(log)}\"",
+            $"set \"UPD={Cmd(versionDir)}\"",
             "echo [%DATE% %TIME%] inicio aplicar atualizacao >> \"%LOG%\"",
             "set /a N=0",
             ":wait",
@@ -483,7 +490,34 @@ public static class UpdateService
         });
     }
 
+    /// <summary>
+    /// Valor literal dentro de um .cmd: "%" é expandido pelo cmd na leitura da linha (pasta
+    /// "C:\Users\a%PATH%b" viraria outro caminho e o rollback apagaria a pasta errada).
+    /// </summary>
+    private static string Cmd(string valor) => valor.Replace("%", "%%");
+
     // ---------------------------------------------------------------- utilitários
+
+    /// <summary>
+    /// O SHA-256 vem do mesmo manifesto que a URL: com HTTP puro quem está no caminho troca os dois
+    /// juntos. Só HTTPS — HTTP apenas para loopback (servidor local dos testes).
+    /// </summary>
+    private static bool IsAllowedRemote(string url)
+    {
+        if (!Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme == Uri.UriSchemeHttps) return true;
+        return uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback;
+    }
+
+    /// <summary>Versão com sufixo de pré-release (<c>2.5.0-beta</c>) não é oferecida como atualização.</summary>
+    private static bool IsPreRelease(string version)
+    {
+        var v = (version ?? "").Trim();
+        if (v.StartsWith('v') || v.StartsWith('V')) v = v[1..];
+        var plus = v.IndexOf('+');
+        if (plus >= 0) v = v[..plus];           // metadado de build não é pré-release
+        return v.IndexOf('-') > 0;
+    }
 
     private static HttpClient CreateClient()
     {
