@@ -266,7 +266,25 @@ public static class ToolRunner
         return psi;
     }
 
-    private static string PsQuote(string s) => "'" + (s ?? "").Replace("'", "''") + "'";
+    /// <summary>
+    /// Literal entre aspas simples do PowerShell. O tokenizador do PowerShell trata como aspa simples
+    /// não só a ASCII (') mas também ‘ ’ ‚ ‛ (U+2018–U+201B): sem dobrar essas também, um valor vindo
+    /// da área de transferência como <c>x’; comando; ’</c> fechava a string e executava o comando.
+    /// Mesma regra de <c>CodeGeneration.EscapeSingleQuotedStringContent</c> do próprio PowerShell.
+    /// </summary>
+    private static string PsQuote(string s)
+    {
+        var sb = new StringBuilder((s?.Length ?? 0) + 2);
+        sb.Append('\'');
+        foreach (var c in s ?? "")
+        {
+            if (c is '\0') continue;
+            if (c is '\'' or '‘' or '’' or '‚' or '‛') sb.Append(c);
+            sb.Append(c);
+        }
+        sb.Append('\'');
+        return sb.ToString();
+    }
 
     private static bool LooksLikeError(ToolManifest tool, string stdout)
     {
