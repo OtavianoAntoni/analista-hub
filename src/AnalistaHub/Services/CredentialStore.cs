@@ -12,7 +12,7 @@ namespace AnalistaHub.Services;
 public static class CredentialStore
 {
     private static readonly object Gate = new();
-    private static Dictionary<string, Dictionary<string, string>> _cache = new();
+    private static Dictionary<string, Dictionary<string, string>> _cache = new(StringComparer.OrdinalIgnoreCase);
     private static bool _loaded;
 
     private static string FilePath => Path.Combine(AppPaths.DataDir, "credenciais.dat");
