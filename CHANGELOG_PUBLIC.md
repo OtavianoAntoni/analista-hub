@@ -3,6 +3,22 @@
 > Resumo para quem usa o app. Uma seção por versão, no máximo ~10 itens, agrupados por tema.
 > Sem ID interno, sem nome de arquivo, sem detalhe técnico — o texto detalhado fica no `PATCHLOG.md`.
 
+## 2.5.0 — 04/12/2026
+
+**Novidades**
+
+- **VSC Log Monitor**: uma janela só para acompanhar o log SIP dos VSCs enquanto ele chega, com
+  filtros — sem precisar disparar consulta para ver o que está entrando.
+- Endurecimento de segurança: o app recusa canal de atualização por endereço não seguro e passou a
+  gravar as credenciais de forma que uma interrupção no meio da gravação não apague o que já estava
+  salvo. O log do app agora tem tamanho máximo e não perde linha quando duas rotinas escrevem juntas.
+
+**Correções**
+
+- Valores com aspas “tipográficas” (as curvas) podiam quebrar o comando enviado às ferramentas;
+  agora são tratados como texto comum.
+- Atualização por `http://` (fora da própria máquina) deixou de ser aceita.
+
 ## 2.4.2 — 04/12/2026
 
 **Novidades**

@@ -3,6 +3,41 @@
 > Formato: o resumo conta o que mudou para quem usa; o detalhamento fica separado por
 > **Adicionados**, **Corrigido** e **Removidos**. Cada item diz como foi verificado.
 
+## 2.5.0 — 04/12/2026
+
+**Resumo.** Duas frentes: (1) **VSC Log Monitor**, ferramenta com painel próprio que acompanha o log
+SIP dos VSCs em vez de consultar sob demanda; (2) **quatro correções de segurança e robustez** no
+caminho da credencial, na montagem do comando das ferramentas e no canal de atualização.
+
+### Adicionados
+
+- **VSC Log Monitor** — janela própria com o log dos VSCs configurados, filtros e atualização contínua;
+  entra no menu, no catálogo, na busca rápida e no `--check-tools` como qualquer ferramenta.
+  Receita e limites em `docs/FERRAMENTA-VSC-LOG.md`. Verificado com `--vsc-scan` e captura por HWND
+  (janela renderiza, não fica branca), com e sem VSC configurado.
+- **`--vsc-scan`** — diagnóstico do monitor pela linha de comando (lê e resume o log, sem abrir a janela).
+
+### Corrigido
+
+- **Aspas tipográficas no comando do PowerShell (segurança)** — `PsQuote` só dobrava a aspa simples
+  ASCII; o tokenizador do PowerShell também trata ‘ ’ ‚ ‛ (U+2018–U+201B) como delimitador de literal.
+  Um valor vindo de cadastro com essas aspas saía do literal. As quatro passaram a ser dobradas.
+  Verificado com valores contendo as quatro variantes e com o gate `--check-tools`.
+- **Canal de atualização só em HTTPS** — manifesto e pacote recusam `http://` fora de loopback (com
+  HTTP puro quem está no caminho troca pacote e `sha256` juntos). HTTP ficou só para o servidor local
+  dos testes. Verificado por `--check-update` com `http://` remoto (recusa) e loopback (aceita).
+- **Gravação de credencial atômica** — o arquivo de credenciais era escrito direto; truncado (antivírus,
+  disco cheio, queda) o app subia sem credencial e o próximo save apagaria todas. Agora escreve `.tmp`
+  e troca de uma vez, como o `settings.json`.
+- **Log com uma escrita por vez e rotação em 5 MB** — dois `AppendAllText` simultâneos davam IOException
+  e a linha se perdia no catch; e o `hub.log` crescia sem limite. Agora há um gate e uma geração `.1`.
+- **`%` no script de troca de pasta** — caminho com `%` era expandido pelo cmd na leitura da linha
+  (`C:\Users\a%PATH%b`) e o rollback podia apontar para outra pasta; os valores vão escapados (`%%`).
+
+### Nota de canal
+
+Esta é a versão de teste: publicada como pré-release no canal `beta`. O canal `main` continua na 2.4.2.
+
 ## 2.4.2 — 04/12/2026
 
 **Resumo.** Correção do canal de atualização (UPD-004 / UPD-005): a troca de canal `main` ↔ `beta` não
