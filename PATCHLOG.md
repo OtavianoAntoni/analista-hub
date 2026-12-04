@@ -57,6 +57,18 @@ rebaixamento deixou de ser silencioso.
   documentados; `updater.branch` sai do modelo (segue aceito pelas instalações antigas).
 - `SPEC.md` §7.2.1: seção "Canal por branch" com tabela de URLs, precedência e regras.
 
+### Ferramentas (adicionado depois do build da release v2.4.2)
+
+- **`build/gitlab-release.ps1`** — espelha no GitLab uma versão já publicada no GitHub: baixa o zip,
+  confere o `sha256` contra o manifesto, gera o `latest.json` do GitLab, sobe zip + manifesto no
+  *generic package registry* e cria/atualiza o release com *direct asset links*. `-DryRun` mostra o
+  plano. Existe porque esse passo era manual no `ENTREGA.md` e **ficou para trás**: o espelho estava
+  em `v2.4.0` enquanto o GitHub publicava `v2.4.1`, e o fallback do app servia versão velha.
+  Verificado no próprio 2.4.2: `-DryRun`, depois real (upload 201, release 201, e o segundo run provou
+  o caminho de atualização 409 → PUT); `…/-/releases/permalink/latest/downloads/latest.json` responde
+  2.4.2 e o zip responde 200 com 86 434 715 bytes. Não entra no zip desta release: foi escrito depois
+  do pacote ser gerado.
+
 ## 2.4.1 — 03/12/2026
 
 **Resumo.** Quatro frentes: (1) **ferramenta quebrada por script ausente** deixou de passar batido — o
