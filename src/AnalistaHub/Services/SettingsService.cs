@@ -78,6 +78,12 @@ public sealed class AppSettings
     // ---- atualizações ----
     /// <summary>Procurar atualização sozinho, no máximo uma vez por dia.</summary>
     public bool AutoCheckUpdates { get; set; } = true;
+    /// <summary>
+    /// UPD-006: o download concluído instala e reinicia sozinho, sem passar pelo botão. É a decisão
+    /// de produto do 2.4 (consultas são rápidas, reabrir é barato); desligar aqui devolve o passo
+    /// manual "Instalar e reiniciar".
+    /// </summary>
+    public bool AutoInstallUpdate { get; set; } = true;
     /// <summary>ISO-8601 UTC da última verificação (inclusive a automática).</summary>
     public string LastUpdateCheckUtc { get; set; } = "";
     /// <summary>Canal alternativo; vazio = releases do repositório oficial.</summary>

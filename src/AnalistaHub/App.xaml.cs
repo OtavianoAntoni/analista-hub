@@ -184,6 +184,25 @@ public partial class App : Application
             timer.Start();
         }
 
+        // UPD-008: aviso de atualização de exemplo, sem consultar canal nenhum — é o cartão que
+        // perdeu o texto "fixo — feche quando quiser". Só para captura em modo de teste.
+        if (cliArgs.Contains("--preview-update-toast"))
+        {
+            var timer = MainWin.DispatcherQueue.CreateTimer();
+            timer.Interval = TimeSpan.FromSeconds(1.5);
+            timer.IsRepeating = false;
+            timer.Tick += (_, _) =>
+            {
+                try
+                {
+                    AppPaths.Log("diagnóstico: aviso de atualização de exemplo");
+                    Views.ToastController.ShowUpdate("9.9.9", () => { });
+                }
+                catch (Exception ex) { AppPaths.Log("aviso de atualização de exemplo: " + ex); }
+            };
+            timer.Start();
+        }
+
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(MainWin);
         Hotkey = new HotkeyService(hwnd);
         Hotkey.Pressed += () => HudController.Toggle();
@@ -370,6 +389,16 @@ public partial class App : Application
         // botão/bandeja (CheckUpdatesNow → UpdateFlow). Serve para provar os estados sem clique.
         if (cliArgs.Contains("--update-flow"))
             After(900, () => MainWin.CheckUpdatesNow());   // cedo o bastante para --scroll-y (1500) rolar depois
+
+        // VSC-002: abre a janela do VSC Log pelo MESMO caminho da ferramenta (ToolPanels.Open), sem
+        // clique — é o que permite capturar o cabeçalho por HWND. Em modo de teste a frota vem da
+        // pasta de dados de teste, nunca da instalação do analista.
+        if (cliArgs.Contains("--vsc-panel"))
+            After(900, () =>
+            {
+                var alvo = Catalog?.Find(Views.ToolPanels.VscToolId);
+                if (alvo is not null) Views.ToolPanels.Open(alvo, activate: false);
+            });
 
         // UPD-001: prova a instalação de ponta a ponta (baixar → conferir → instalar → reiniciar) sem
         // clique no botão. Usa o MESMO UpdateFlow da tela e do aviso.
@@ -584,8 +613,32 @@ public partial class App : Application
 
     private static void OpenTool(string toolId)
     {
+        var tool = Catalog?.Find(toolId);
+
+        // CFG-007: ferramenta com configuração incompleta não abre pelo menu — o usuário é levado à
+        // área que falta, já destacada (e o bloqueio fica registrado no hub.log).
+        if (tool is not null && !Views.ConfigGuard.Allow(tool, "menu da bandeja")) return;
+
         ShowMainWindow();
         MainWin?.NavigateTo(toolId);
+    }
+
+    /// <summary>
+    /// CFG-007: abre a página da ferramenta com a área de configuração pendente destacada. É o
+    /// destino do bloqueio, em qualquer ponto de entrada (busca, atalho, menu, botão da página).
+    /// </summary>
+    public static void GoToToolConfig(ToolManifest tool, string section)
+    {
+        // No modo de teste a janela não pode ganhar foco: a prova é por captura de HWND, e trazer a
+        // janela para frente interromperia quem está trabalhando na máquina (regra 4 do AGENTS.md).
+        if (AppPaths.ModoDeTeste && MainWin is not null)
+        {
+            MainWin.GoToToolConfig(tool.Id, section);
+            return;
+        }
+
+        ShowMainWindow();
+        MainWin?.GoToToolConfig(tool.Id, section);
     }
 
     /// <summary>Tooltip do ícone refletindo a preferência do clique esquerdo (CFG-004).</summary>
@@ -752,6 +805,10 @@ public partial class App : Application
             var tool = Catalog?.Find(toolId);
             if (tool is null || tool.IsBroken) { AppPaths.Log($"atalho: ferramenta {toolId} indisponível"); return; }
 
+            // CFG-007: o atalho é um ponto de entrada como a busca — configuração incompleta também
+            // bloqueia aqui, com o mesmo aviso e o mesmo destaque.
+            if (!Views.ConfigGuard.Allow(tool, "atalho")) return;
+
             if (tool.IsDataset) { Views.SsePanelController.Open(); return; }
 
             if (tool.Inputs.Count == 0)
@@ -816,6 +873,10 @@ public partial class App : Application
     private static async Task RunHeadless(ToolManifest tool, IReadOnlyDictionary<string, string> entradas,
         string origem)
     {
+        // CFG-007: última porta antes de executar de verdade. Mesmo que um caminho novo esqueça a
+        // checagem, a configuração mínima continua valendo aqui.
+        if (!Views.ConfigGuard.Allow(tool, origem)) return;
+
         var resultado = await ToolRunner.RunAsync(tool, entradas, CancellationToken.None);
         var rotulo = tool.HistoryLabel(entradas);
 

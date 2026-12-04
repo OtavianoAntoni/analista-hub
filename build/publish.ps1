@@ -125,3 +125,19 @@ $gateArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $gateScript, 
 if ($SkipScripts) { $gateArgs += '-SkipScripts' }
 & powershell.exe @gateArgs
 if ($LASTEXITCODE -ne 0) { throw "gate de catálogo falhou — publicação bloqueada" }
+
+# UPD-007: o pacote tem de sair com o canal de atualização de verdade. A 2.5.0-beta foi publicada a
+# partir de um build anterior ao 2.4.2 e chegou sem a selecao de canal — o beta nao trocava de canal e
+# ninguem viu antes do zip. O proprio exe responde: --update-channels existe em quem tem
+# UpdateService/EffectiveBranch/TrySetChannel compilados.
+Write-Host "== canal de atualizacao (UPD-007)"
+$canalTmp = Join-Path $env:TEMP ('hub-canal-' + [guid]::NewGuid().ToString('N') + '.json')
+$procCanal = Start-Process -FilePath $gateExe -ArgumentList @('--update-channels') -NoNewWindow -Wait -PassThru `
+    -RedirectStandardOutput $canalTmp -RedirectStandardError ($canalTmp + '.err')
+$canalTexto = if (Test-Path $canalTmp) { Get-Content $canalTmp -Raw } else { '' }
+Remove-Item $canalTmp, ($canalTmp + '.err') -Force -ErrorAction SilentlyContinue
+
+if ($procCanal.ExitCode -ne 0 -or -not ($canalTexto -match '"canais"')) {
+    throw "canal de atualizacao ausente no binario publicado (UPD-007) — o pacote sairia sem selecao de canal"
+}
+Write-Host "== canal de atualizacao ok"

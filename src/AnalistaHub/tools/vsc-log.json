@@ -23,6 +23,12 @@
     "allowed": [ "clipboard" ],
     "valueLabel": "veredito da tentativa"
   },
+  "requiredConfig": [
+    {
+      "key": "vsc-log.vscs",
+      "section": "Servidores do VSC"
+    }
+  ],
   "examples": [ "11999990000", "5511999990000" ],
   "notes": "Os servidores do VSC são configurados na própria ferramenta (página dela, em Configurações) ou na chave vsc-log.vscs do config.local.json — endereço nunca vai para o repositório. Diagnóstico sem interface: AnalistaHub.exe --vsc-scan <numero>."
 }

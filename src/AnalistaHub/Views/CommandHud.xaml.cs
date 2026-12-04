@@ -351,6 +351,9 @@ public sealed partial class CommandHud : Window
 
     private async Task InvokeToolAsync(ToolManifest tool)
     {
+        // CFG-007: configuração mínima antes de abrir — painel e script seguem a mesma regra.
+        if (!ConfigGuard.Allow(tool, "busca rápida")) { HideHud(); return; }
+
         // ferramenta de base local ou de painel próprio: não executa processo, abre o painel dela
         if (tool.OpensPanel)
         {
@@ -734,6 +737,10 @@ public sealed partial class CommandHud : Window
     private async Task ExecuteAsync(ToolManifest tool)
     {
         if (_busy) return;
+
+        // CFG-007: segunda porta (a primeira é InvokeToolAsync). Cobre o caminho que chega com os
+        // campos já preenchidos — card do Início, --submit, Enter depois de trocar de ferramenta.
+        if (!ConfigGuard.Allow(tool, "busca rápida")) { HideHud(); return; }
 
         AppPaths.Log($"hud execute: «{tool.Id}» kind={(tool.IsPanel ? "panel" : tool.IsDataset ? "dataset" : "script")} " +
                      $"script=\"{tool.Script}\" campos={tool.Inputs.Count}");

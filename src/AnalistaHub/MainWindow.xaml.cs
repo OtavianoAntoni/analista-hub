@@ -36,6 +36,14 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private readonly Dictionary<string, (TextBox Entrada, Button Buscar, Action Disparar)> _homeCampos =
         new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// CFG-007: áreas da página da ferramenta que podem ser destacadas (título do bloco ou rótulo de
+    /// campo → elemento). A página é montada em código a cada navegação, então o mapa é refeito no
+    /// mesmo gesto.
+    /// </summary>
+    private readonly Dictionary<string, FrameworkElement> _areas = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Área que o próximo desenho da página deve destacar (redirect do CFG-007).</summary>
+    private string? _destaquePendente;
     private bool _nudging;
 
     // UI-004 (2.3): tamanho ÚNICO em DIP (1120×760), que o Windows converte para pixels conforme a
@@ -338,6 +346,7 @@ public sealed partial class MainWindow : Window
     {
         if (NavList.SelectedItem is not NavItem item) return;
         ContentScroll.ChangeView(null, 0, null);
+        _areas.Clear();   // CFG-007: a página é remontada; o mapa de áreas vale só para este desenho
 
         if (item.Kind == "home") ShowHome();
         else if (item.Kind == "settings") ShowSettings();
@@ -610,7 +619,10 @@ public sealed partial class MainWindow : Window
             Foreground = (Brush)Application.Current.Resources["HubAccentBrush"]
         });
         panel.Children.Add(body);
-        ContentPanel.Children.Add(Card(panel));
+        var card = Card(panel);
+        // CFG-007: guarda o bloco para o destaque por título ("Servidores do VSC", por exemplo)
+        _areas[heading] = card;
+        ContentPanel.Children.Add(card);
     }
 
     private static TextBlock Para(string text, double size = 13) => new()
@@ -688,16 +700,18 @@ public sealed partial class MainWindow : Window
 
         salvar.Click += (_, _) =>
         {
-            var (itens, problema) = ParseVscServers(caixa.Text);
-            if (problema is not null)
+            // VSC-001: o parser vive em Services/VscServersText (o mesmo que o diagnóstico
+            // --vsc-servers usa) e devolve TODAS as linhas com problema, não só a primeira.
+            var (itens, problemas) = VscServersText.Parse(caixa.Text);
+            if (problemas.Count > 0)
             {
-                aviso.Text = problema;
+                aviso.Text = string.Join("\n", problemas);
                 aviso.Foreground = new SolidColorBrush(UiKit.Bad);
                 aviso.Visibility = Visibility.Visible;
                 return;
             }
 
-            var gravou = LocalConfig.Set("vsc-log.vscs", string.Join(";", itens));
+            var gravou = LocalConfig.Set("vsc-log.vscs", VscServersText.Format(itens));
             AppPaths.Log($"VSC: {itens.Count} servidor(es) gravado(s) na configuração local — ok={gravou}");
 
             aviso.Text = gravou
@@ -711,8 +725,9 @@ public sealed partial class MainWindow : Window
             ToolPanels.ReloadFleet();
         };
 
-        painel.Children.Add(Muted("Uma linha por servidor, no formato RÓTULO|endereço[:porta]|teto_em_min|DDDs. " +
-                                  "Exemplo: VSC 1|192.0.2.10|30|11,21 — porta 80 quando não informada. " +
+        painel.Children.Add(Muted("Uma linha por servidor: endereço[:porta] ou RÓTULO|endereço[:porta]|teto_em_min|DDDs. " +
+                                  "Exemplos: 192.0.2.10 e VSC 1|192.0.2.11|30|11,21 — porta 80 quando não informada. " +
+                                  "Sem rótulo, o endereço é o nome do servidor na tela. " +
                                   "O teto de janela é o custo da leitura: o aparelho mais movimentado gasta " +
                                   "~15 s por minuto de log (sem teto, 30 min). Os DDDs fazem a ferramenta " +
                                   "consultar só o servidor da região do número; sem eles, consulta todos. " +
@@ -721,65 +736,6 @@ public sealed partial class MainWindow : Window
         painel.Children.Add(salvar);
         painel.Children.Add(aviso);
         return painel;
-    }
-
-    /// <summary>
-    /// Valida o texto do editor: devolve os itens normalizados ou a primeira frase de erro.
-    /// Regra: cada linha precisa de rótulo e endereço; porta, quando existir, tem de ser número válido.
-    /// </summary>
-    private static (List<string> Items, string? Problema) ParseVscServers(string texto)
-    {
-        var itens = new List<string>();
-        // quebra por LF (char 10) e Trim() em cada linha: Trim descarta o CR do fim
-        var linhas = (texto ?? "").Split((char)10);
-
-        for (var i = 0; i < linhas.Length; i++)
-        {
-            var linha = linhas[i].Trim();
-            if (linha.Length == 0) continue;
-
-            // RÓTULO|endereço[:porta]|teto_em_minutos|DDDs — teto e DDDs são opcionais
-            var partes = linha.Split('|', StringSplitOptions.TrimEntries);
-            if (partes.Length < 2 || partes.Length > 4)
-                return (itens, $"Linha {i + 1}: use RÓTULO|endereço[:porta]|teto_em_min|DDDs " +
-                               "(teto e DDDs são opcionais).");
-
-            var rotulo = partes[0];
-            var endereco = partes[1];
-            if (rotulo.Length == 0 || endereco.Length == 0)
-                return (itens, $"Linha {i + 1}: rótulo e endereço não podem ficar vazios.");
-
-            var doisPontos = endereco.LastIndexOf(':');
-            if (doisPontos > 0)
-            {
-                var porta = endereco[(doisPontos + 1)..];
-                if (!int.TryParse(porta, out var numero) || numero <= 0 || numero > 65535)
-                    return (itens, $"Linha {i + 1}: porta «{porta}» inválida (1 a 65535).");
-            }
-
-            var extras = "";
-            if (partes.Length >= 3 && partes[2].Length > 0)
-            {
-                if (!int.TryParse(partes[2], out var minutos) || minutos <= 0 || minutos > 24 * 60)
-                    return (itens, $"Linha {i + 1}: teto «{partes[2]}» inválido (1 a 1440 minutos).");
-                extras = "|" + minutos;
-            }
-
-            if (partes.Length == 4 && partes[3].Length > 0)
-            {
-                var ddds = partes[3].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                if (ddds.Length == 0) return (itens, $"Linha {i + 1}: informe os DDDs separados por vírgula (ex.: 11,21).");
-                foreach (var d in ddds)
-                    if (!int.TryParse(d, out var n) || n < 11 || n > 99)
-                        return (itens, $"Linha {i + 1}: DDD «{d}» inválido (11 a 99).");
-                extras += "|" + string.Join(",", ddds);
-            }
-
-            var item = $"{rotulo}|{endereco}{extras}";
-            if (!itens.Contains(item, StringComparer.OrdinalIgnoreCase)) itens.Add(item);
-        }
-
-        return (itens, null);
     }
 
     // ================================================================== início
@@ -1225,6 +1181,9 @@ public sealed partial class MainWindow : Window
             };
             var statusHost = Muted("");
             var confirmarTroca = false;
+
+            // CFG-007: o campo do servidor é a área que o destaque procura quando falta configurar
+            _areas["Servidor do inventário (IP ou host)"] = campoHost;
 
             var salvarHost = new Button { Content = "Salvar" };
             salvarHost.Click += (_, _) =>
@@ -1754,6 +1713,82 @@ public sealed partial class MainWindow : Window
                 Muted("Manifesto: " + tool.SourcePath + (tool.FromUserFolder ? " (sua pasta)" : " (embutido)"))
             }
         });
+
+        // CFG-007: a página foi aberta por um bloqueio de configuração? Mostra onde falta preencher.
+        // O pedido vale para UM desenho: na próxima navegação a página volta ao normal.
+        if (_destaquePendente is { } secaoPendente)
+        {
+            _destaquePendente = null;
+            HighlightArea(secaoPendente);
+        }
+    }
+
+    /// <summary>
+    /// CFG-007: abre a página da ferramenta com a área da configuração pendente destacada.
+    /// Redesenha quando a página já é a atual (navegar para o mesmo item não dispara evento).
+    /// </summary>
+    public void GoToToolConfig(string toolId, string section)
+    {
+        _destaquePendente = section;
+
+        var jaNaPagina = NavList.SelectedItem is NavItem atual &&
+                         string.Equals(atual.ToolId, toolId, StringComparison.OrdinalIgnoreCase);
+
+        if (jaNaPagina) RenderSelectedPage();
+        else NavigateTo(toolId);
+    }
+
+    /// <summary>
+    /// CFG-007: leva a área para a vista e pisca a borda dela três vezes, devolvendo o valor original
+    /// no fim — a página não fica marcada para sempre. Elemento sem borda (painel, por exemplo) só é
+    /// trazido para a vista.
+    /// </summary>
+    private void HighlightArea(string section)
+    {
+        if (!_areas.TryGetValue(section, out var alvo))
+        {
+            AppPaths.Log($"config: área «{section}» não existe nesta página — destaque não aplicado");
+            return;
+        }
+
+        // o layout só existe depois do desenho: enfileira no fim da fila para o BringIntoView valer
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            try { alvo.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = true }); }
+            catch (Exception ex) { AppPaths.Log("config: BringIntoView falhou — " + ex.Message); }
+        });
+
+        Brush? bordaOriginal = null;
+        var espessuraOriginal = new Thickness(0);
+        switch (alvo)
+        {
+            case Border b: bordaOriginal = b.BorderBrush; espessuraOriginal = b.BorderThickness; break;
+            case Control c: bordaOriginal = c.BorderBrush; espessuraOriginal = c.BorderThickness; break;
+        }
+        if (bordaOriginal is null) return;
+
+        var destaque = new SolidColorBrush(UiKit.Warn);
+        var passos = 0;
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(420);
+        timer.IsRepeating = true;
+        timer.Tick += (_, _) =>
+        {
+            passos++;
+            var aceso = passos % 2 == 1;
+            var cor = aceso ? destaque : bordaOriginal;
+            var espessura = aceso ? new Thickness(2) : espessuraOriginal;
+
+            switch (alvo)
+            {
+                case Border b: b.BorderBrush = cor; b.BorderThickness = espessura; break;
+                case Control c: c.BorderBrush = cor; c.BorderThickness = espessura; break;
+            }
+
+            if (passos < 6) return;
+            timer.Stop();
+        };
+        timer.Start();
     }
 
     private static string Truncate(string s, int max) => string.IsNullOrEmpty(s) || s.Length <= max ? s : s[..max] + "…";
@@ -2319,16 +2354,17 @@ public sealed partial class MainWindow : Window
             updateRing.IsActive = state.Busy;
             updateRing.Visibility = state.Busy ? Visibility.Visible : Visibility.Collapsed;
 
-            var baixando = state.Stage == UpdateStage.Downloading;
+            var baixando = state.Stage is UpdateStage.Downloading or UpdateStage.Verifying;
             updateBar.Visibility = baixando ? Visibility.Visible : Visibility.Collapsed;
             updateBar.IsIndeterminate = false;
-            if (baixando) updateBar.Value = Math.Round(state.Fraction * 100);
+            if (baixando) updateBar.Value = Math.Round((state.Stage == UpdateStage.Verifying ? 1 : state.Fraction) * 100);
 
             checkNow.IsEnabled = !state.Busy;
             checkNow.Content = state.Stage switch
             {
                 UpdateStage.Checking => "Verificando…",
                 UpdateStage.Downloading => $"Baixando… {state.Fraction:P0}",
+                UpdateStage.Verifying => "Conferindo…",
                 UpdateStage.Ready => "Instalar",
                 UpdateStage.Installing => "Instalando…",
                 UpdateStage.Downgrade => "Instalar versão anterior…",
@@ -2419,12 +2455,30 @@ public sealed partial class MainWindow : Window
             SettingsService.Save();
         };
 
+        // UPD-006: o padrão é instalar e reiniciar sozinho quando o download termina (decisão do 2.4).
+        // Quem preferir o passo manual desliga aqui — sem esta opção a única saída seria editar
+        // settings.json, e o comportamento automático pareceria imposto.
+        var autoInstallToggle = new ToggleSwitch
+        {
+            Header = "Instalar e reiniciar ao terminar o download",
+            IsOn = App.Settings.AutoInstallUpdate,
+            OnContent = "ligado",
+            OffContent = "desligado"
+        };
+        autoInstallToggle.Toggled += (_, _) =>
+        {
+            App.Settings.AutoInstallUpdate = autoInstallToggle.IsOn;
+            SettingsService.Save();
+            AppPaths.Log($"update: instalação automática = {(autoInstallToggle.IsOn ? "ligada" : "desligada")}");
+        };
+
         updatePanel.Children.Add(updateVersion);
         updatePanel.Children.Add(updateRow);
         updatePanel.Children.Add(updateBar);
         updatePanel.Children.Add(updateStatus);
         updatePanel.Children.Add(updateNotes);
         updatePanel.Children.Add(autoCheckToggle);
+        updatePanel.Children.Add(autoInstallToggle);
 
         // Canal seguido pelo atualizador: main = estável (última release), beta = manifesto da branch.
         // Um único caminho de download para as duas: muda só a URL do manifesto; o pacote continua sendo

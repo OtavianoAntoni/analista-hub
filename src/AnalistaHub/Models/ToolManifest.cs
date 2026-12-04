@@ -136,6 +136,26 @@ public sealed class NetworkRequirement
 }
 
 /// <summary>
+/// CFG-007: configuração mínima para a ferramenta funcionar. Quando falta, a abertura é negada, o
+/// usuário é levado à página da ferramenta e a área indicada é destacada.
+///
+/// A chave é do <c>config.local.json</c> (ex.: <c>vsc-log.vscs</c>); o teste de "está preenchida" é
+/// do <see cref="Services.ConfigGate"/>, que conhece as chaves cuja leitura é indireta (a frota do
+/// VSC também aceita a chave antiga <c>vsc-log.host</c>).
+/// </summary>
+public sealed class RequiredConfig
+{
+    /// <summary>Chave do config.local.json que precisa estar preenchida.</summary>
+    public string Key { get; set; } = "";
+
+    /// <summary>
+    /// Nome da área na página da ferramenta — é o texto que a mensagem cita e a chave que o destaque
+    /// procura na tela (título do bloco ou rótulo do campo).
+    /// </summary>
+    public string Section { get; set; } = "";
+}
+
+/// <summary>
 /// Manifesto de uma ferramenta. É o contrato que as próximas sessões preenchem:
 /// uma ferramenta nova entra copiando um .json, sem recompilar o HUB.
 /// </summary>
@@ -166,6 +186,11 @@ public sealed class ToolManifest
     public ToolOutput Output { get; set; } = new();
     public CredentialRequirement? Credentials { get; set; }
     public NetworkRequirement? Network { get; set; }
+    /// <summary>
+    /// CFG-007: o que precisa estar configurado nesta máquina para a ferramenta abrir. Sem o bloco,
+    /// nenhuma exigência é feita (o comportamento das ferramentas que já existiam não muda).
+    /// </summary>
+    public List<RequiredConfig> RequiredConfig { get; set; } = new();
     public int TimeoutSeconds { get; set; } = 12;
     public string LogFile { get; set; } = "";
     public List<string> Examples { get; set; } = new();

@@ -431,9 +431,13 @@ public static class UpdateService
 
     // ---------------------------------------------------------------- download
 
-    /// <summary>Baixa o pacote, confere o SHA-256 e extrai. Devolve a pasta com o app novo.</summary>
+    /// <summary>
+    /// Baixa o pacote, confere o SHA-256 e extrai. Devolve a pasta com o app novo.
+    /// <paramref name="onStage"/> recebe o nome da etapa em curso ("baixando", "conferindo",
+    /// "extraindo") — UPD-006: é o que permite ao log do atualizador registrar cada transição.
+    /// </summary>
     public static async Task<string> DownloadAsync(UpdateCheck check, IProgress<double>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default, Action<string>? onStage = null)
     {
         var asset = check.Asset ?? throw new InvalidOperationException("Nenhum pacote para baixar.");
         var version = Normalize(check.LatestVersion ?? "");
@@ -443,6 +447,7 @@ public static class UpdateService
 
         Directory.CreateDirectory(versionDir);
         progress?.Report(0);
+        onStage?.Invoke("baixando");
 
         var hashOk = File.Exists(zipPath) && string.Equals(Sha256Of(zipPath), asset.Sha256,
             StringComparison.OrdinalIgnoreCase);
@@ -495,7 +500,11 @@ public static class UpdateService
             }
         }
 
+        // Daqui até o fim não é mais rede: é conferência do pacote em disco e extração. São etapas
+        // distintas no log (UPD-006) mesmo quando o zip já estava baixado e só faltava extrair.
+        onStage?.Invoke("conferindo");
         progress?.Report(0.9);
+        onStage?.Invoke("extraindo");
         if (Directory.Exists(payloadDir)) Directory.Delete(payloadDir, true);
         Directory.CreateDirectory(payloadDir);
         ZipFile.ExtractToDirectory(zipPath, payloadDir, overwriteFiles: true);

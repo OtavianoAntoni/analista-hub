@@ -27,10 +27,10 @@ public static class Cli
         args.Length > 0 && args[0] is "--list-tools" or "--test" or "--probe" or "--version" or "--help"
             or "--set-cred" or "--clear-cred" or "--set-trigger" or "--validate-cred" or "--check-tools"
             or "--try-hotkey" or "--whatsnew" or "--hotkeys" or "--ping" or "--ping-sim"
-            or "--check-update" or "--download-update" or "--apply-update"
+            or "--check-update" or "--download-update" or "--apply-update" or "--update-flow"
             or "--update-channels" or "--set-channel"
             or "--set-rede-path" or "--sign-tools" or "--validate-rede" or "--import-rede" or "--search-sse"
-            or "--vsc-scan";
+            or "--vsc-scan" or "--vsc-servers";
 
     public static int Run(string[] args, ToolCatalog catalog)
     {
@@ -71,6 +71,7 @@ public static class Cli
                 output.AppendLine("  AnalistaHub.exe --update-channels   mostra o canal efetivo, a origem e a URL de cada provedor");
                 output.AppendLine("  AnalistaHub.exe --set-channel <canal>   troca o canal (main/beta) gravando settings.json e config.local.json");
                 output.AppendLine("  AnalistaHub.exe --apply-update      aplica a atualização preparada e reabre o app");
+                output.AppendLine("  AnalistaHub.exe --vsc-servers \"<texto>\"  valida o texto dos servidores do VSC (uma linha por servidor)");
                 break;
 
             case "--hotkeys":
@@ -340,6 +341,21 @@ public static class Cli
                     // que ninguém usa — o gate manda remover.
                     if (ManifestoDeclara("trigger", tool.SourcePath))
                         problems.Add(new { id = tool.Id, problema = "manifesto ainda declara \"trigger\" — remova o campo (CFG-002, 2.2.1)" });
+
+                    // CFG-007: exigência de configuração precisa de alvo completo. Sem "section", o
+                    // bloqueio não teria onde destacar e a mensagem citaria uma chave de arquivo
+                    // (`vsc-log.vscs`) em vez de um lugar da tela.
+                    foreach (var exigencia in tool.RequiredConfig)
+                    {
+                        if (string.IsNullOrWhiteSpace(exigencia.Key))
+                            problems.Add(new { id = tool.Id, problema = "requiredConfig: item sem \"key\"" });
+                        else if (string.IsNullOrWhiteSpace(exigencia.Section))
+                            problems.Add(new
+                            {
+                                id = tool.Id,
+                                problema = $"requiredConfig: «{exigencia.Key}» sem \"section\" — é a área que o destaque procura"
+                            });
+                    }
                 }
 
                 // Chaves ${CFG:...} que o catálogo pediu e a máquina não tem. NÃO é erro de catálogo
@@ -463,6 +479,34 @@ public static class Cli
                 CredentialStore.Clear(tool.Id);
                 output.AppendLine(Json(new { ok = true, ferramenta = tool.Id, credenciais = "apagadas" }));
                 break;
+            }
+
+            case "--vsc-servers":
+            {
+                // VSC-001: prova o texto do editor de servidores sem abrir a interface. O texto vem
+                // como argumento ou pelo STDIN (STDIN evita escapar quebra de linha no shell).
+                // Devolve os itens normalizados e TODAS as linhas com problema — o mesmo parser que
+                // o botão "Salvar servidores" usa.
+                var texto = args.ElementAtOrDefault(1) ?? "";
+                if (texto.Length == 0 && !Console.IsInputRedirected)
+                    return Fail(output, "informe o texto: AnalistaHub.exe --vsc-servers \"<uma linha por servidor>\" " +
+                                        "(ou mande o texto pelo STDIN)");
+
+                if (texto.Length == 0)
+                {
+                    try { texto = Console.In.ReadToEnd(); } catch { texto = ""; }
+                }
+
+                var (itens, problemas) = VscServersText.Parse(texto);
+                output.AppendLine(Json(new
+                {
+                    ok = problemas.Count == 0,
+                    servidores = itens,
+                    quantidade = itens.Count,
+                    problemas
+                }, true));
+                Write(output.ToString());
+                return problemas.Count == 0 ? 0 : 1;
             }
 
             case "--vsc-scan":
@@ -829,6 +873,40 @@ public static class Cli
                 }, true));
                 Write(output.ToString());
                 return 0;
+            }
+
+            case "--update-flow":
+            {
+                // UPD-006: prova o fluxo inteiro como a tela faz — consulta → download → conferência →
+                // "pronto" → instalação automática. Rodando da pasta de build a instalação é recusada
+                // de propósito ("não se aplica rodando de pasta de build"), então este diagnóstico
+                // mostra a instalação automática ser disparada sem trocar a pasta do programa.
+                var estagios = new List<string>();
+                void Coletar(UpdateState s)
+                {
+                    var nome = s.Stage.ToString().ToLowerInvariant();
+                    if (estagios.Count == 0 || estagios[^1] != nome) estagios.Add(nome);
+                }
+
+                UpdateFlow.Changed += Coletar;
+                try
+                {
+                    var final = Task.Run(() => UpdateFlow.StartAsync()).GetAwaiter().GetResult();
+                    output.AppendLine(Json(new
+                    {
+                        estagio = final.Stage.ToString().ToLowerInvariant(),
+                        estagios,
+                        mensagem = final.Message,
+                        versao = final.Version,
+                        canal = final.Channel,
+                        instantaneo = UpdateService.InstallDir,
+                        pasta_de_build = UpdateService.InstallDir.Contains(@"\bin\Debug\", StringComparison.OrdinalIgnoreCase) ||
+                                         UpdateService.InstallDir.Contains(@"\bin\Release\", StringComparison.OrdinalIgnoreCase)
+                    }, true));
+                    Write(output.ToString());
+                    return final.Stage == UpdateStage.Failed ? 1 : 0;
+                }
+                finally { UpdateFlow.Changed -= Coletar; }
             }
 
             case "--apply-update":

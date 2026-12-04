@@ -11,25 +11,22 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- cabeçalho -->
+        <!-- cabeçalho — VSC-002: sem ícone e sem o nome da janela; fica a frase do que o painel faz
+             e, à direita, o estado da frota e o arquivo lido. O título do Windows (barra de tarefas
+             e Alt+Tab) continua "Analista Hub — VSC Log Monitor": é como o usuário acha a janela. -->
         <Grid Padding="18,14,18,6" ColumnSpacing="10">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <FontIcon x:Name="HeaderIcon" Glyph="&#xE717;" FontSize="20" VerticalAlignment="Top"
-                      Margin="0,2,0,0" Foreground="{StaticResource HubAccentBrush}" />
-
-            <StackPanel Grid.Column="1" Spacing="1">
-                <TextBlock Text="VSC Log Monitor" FontSize="16" FontWeight="SemiBold" />
+            <StackPanel Spacing="1">
                 <TextBlock x:Name="SubtitleText" Style="{StaticResource HubSubtitle}" FontSize="11.5"
                            Text="Diagnóstico de tentativa de ligação no log do VSC." />
             </StackPanel>
 
             <!-- estado + arquivo: no cabeçalho, onde a pintura é estável em qualquer altura de janela -->
-            <StackPanel Grid.Column="2" Spacing="1" VerticalAlignment="Top" Margin="0,2,0,0">
+            <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Top" Margin="0,2,0,0">
                 <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
                     <Ellipse x:Name="LiveDot" Width="7" Height="7" VerticalAlignment="Center"
                              Fill="{ThemeResource HubUnknown}" />

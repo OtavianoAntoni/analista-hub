@@ -44,6 +44,9 @@ public sealed partial class ToastHud : Window
         _pinned = false;
         _secondsLeft = Math.Clamp(seconds, 4, 120);
 
+        // o cartão de resultado volta a usar a legenda do rodapé (o de atualização a esconde — UPD-008)
+        TimerText.Visibility = Visibility.Visible;
+
         // CFG-003: "Consultando …" usa o ícone de sincronismo, não o de sucesso nem o de alerta.
         HeaderIcon.Glyph = progress ? "\uE895" : ok ? "\uE73E" : "\uE7BA";
         // MKT-004: ferramenta que dispensa título no card (o próprio valor já diz o que é)
@@ -123,7 +126,11 @@ public sealed partial class ToastHud : Window
         SubtitleText.Visibility = string.IsNullOrWhiteSpace(subtitle) ? Visibility.Collapsed : Visibility.Visible;
         PingText.Visibility = Visibility.Collapsed;
         ContextText.Text = "Configurações → Atualizações para ver os detalhes";
-        TimerText.Text = "fixo — feche quando quiser";
+        // UPD-008: o cartão de atualização não anuncia "fixo — feche quando quiser" — quem fecha é o
+        // X da própria linha (ou Esc). A legenda do rodapé sai de cena em vez de ficar vazia,
+        // senão sobra a altura de uma linha morta embaixo do texto.
+        TimerText.Text = "";
+        TimerText.Visibility = Visibility.Collapsed;
 
         CopyButton.Visibility = Visibility.Collapsed;
         PinButton.Visibility = Visibility.Collapsed;
@@ -159,12 +166,17 @@ public sealed partial class ToastHud : Window
 
     private void ResizeToContent()
     {
+        // UPD-008: medir antes de o layout assentar devolvia altura menor que o conteúdo (o rodapé
+        // saía cortado — o botão "Baixar" ficava fora da janela). UpdateLayout força o passo de
+        // layout; só então DesiredSize é o tamanho real, com as linhas recolhidas já fora da conta.
+        RootGrid.UpdateLayout();
         RootGrid.Measure(new Size(WidthDip, double.PositiveInfinity));
         var desired = RootGrid.DesiredSize.Height;
         if (double.IsNaN(desired) || desired < 60) desired = 160;
         _heightDip = Math.Min(desired + 4, 420);
 
         var scale = UiKit.Scale(this);
+        AppPaths.Log($"aviso: conteúdo {desired:0.#} dip → janela {_heightDip:0.#} dip (escala {scale:0.##})");
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(
             AppWindow.Position.X, AppWindow.Position.Y,
             (int)Math.Round(WidthDip * scale), (int)Math.Round(_heightDip * scale)));
@@ -268,6 +280,7 @@ public static class ToastController
         {
             UpdateStage.Checking => "Verificando…",
             UpdateStage.Downloading => $"Baixando… {state.Fraction:P0}",
+            UpdateStage.Verifying => "Conferindo…",
             UpdateStage.Ready => "Instalar e reiniciar",
             UpdateStage.Installing => "Instalando…",
             UpdateStage.Failed => "Tentar novamente",

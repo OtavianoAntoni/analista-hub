@@ -22,6 +22,10 @@ public static class ToolPanels
     {
         if (!tool.OpensPanel) return;
 
+        // CFG-007: painel com configuração mínima incompleta não abre — avisa, leva à área que falta
+        // e destaca. Quem abre por busca, atalho, menu ou pelo botão da página passa por aqui.
+        if (!ConfigGuard.Allow(tool, "painel")) return;
+
         if (tool.IsPanel)
         {
             if (string.Equals(tool.Id, VscToolId, StringComparison.OrdinalIgnoreCase))
