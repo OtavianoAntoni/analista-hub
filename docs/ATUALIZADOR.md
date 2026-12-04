@@ -82,6 +82,25 @@ git tag v2.4.2-beta.1 && git push origin v2.4.2-beta.1 # canal beta  (pré-relea
 O job publica a release e grava o `latest.json` **na raiz da branch do canal**
 (`main` ou `beta`). Branch `beta` precisa existir antes do primeiro beta.
 
+### 5.1 Espelho GitLab (o fallback do app)
+
+O release no GitLab **não é automático**: o app lê o permalink
+`…/-/releases/permalink/latest/downloads/latest.json`, que só existe depois de criar o release lá.
+Depois que o GitHub publicou:
+
+```powershell
+$env:GITLAB_TOKEN = 'glpat-...'      # scope api E role Developer no projeto
+powershell -ExecutionPolicy Bypass -File build\gitlab-release.ps1 -Version 2.4.2
+```
+
+O script confere o `sha256` do pacote baixado contra o manifesto do GitHub, sobe zip + `latest.json`
+no *generic package registry*, cria (ou atualiza) o release com *direct asset links* e verifica o
+permalink no fim. `-DryRun` mostra o plano sem escrever.
+
+**Token:** scope não basta — o *role* do token no projeto precisa ser **Developer (30)** ou maior.
+Um project access token criado como Guest tem `api` e mesmo assim leva 403 em
+`POST /releases` e em `PUT /packages/generic/…`. Se o script falhar com 403 nesses dois, é isso.
+
 Estado verificado em 04/12/2026 (antes do patch): existiam as releases `v2.1.0 … v2.4.1`, **nenhuma
 beta**, e `latest.json` **só na branch `main`** — por isso o canal beta respondia 404. Antes de
 esperar o canal beta funcionando, publique um beta (tag acima) e confirme:

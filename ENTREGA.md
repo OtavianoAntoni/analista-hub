@@ -158,8 +158,23 @@ Publicar versão nova: sobe a `<Version>` no `AnalistaHub.csproj`, commita e emp
 a mesma ordem (`CHANNEL` → `CHANNEL_FALLBACK`). Publicar nos dois:
 
 1. **GitHub:** empurre a tag `v<x.y.z>` — o workflow publica zip + `latest.json`.
-2. **GitLab:** o espelho recebe código e tags, mas **release não é automática**. Suba os arquivos no
-   *generic package registry* e crie a release com *direct asset links*:
+2. **GitLab (espelho):** depois que o canal GitHub publicou, rode um comando:
+
+```powershell
+$env:GITLAB_TOKEN = 'glpat-...'      # scope api + role Developer no projeto (Guest não cria release)
+powershell -ExecutionPolicy Bypass -File build\gitlab-release.ps1 -Version 2.4.2
+```
+
+O script baixa o zip do canal, **confere o `sha256`** contra o manifesto, gera o `latest.json` do
+GitLab (asset apontando para o permalink do release), sobe zip + manifesto no *generic package
+registry*, cria (ou atualiza) o release com *direct asset links* e verifica o endereço público no fim.
+`-DryRun` mostra o plano sem escrever nada.
+
+Antes esse passo era manual e **já tinha sido esquecido** (o espelho parou em `v2.4.0` enquanto o
+GitHub publicava `v2.4.1`). Detalhe em `docs/ATUALIZADOR.md` §5.1.
+
+Referência do que o script faz, caso precise na mão (o token precisa de scope `api` **e** role
+Developer — scope sozinho devolve 403):
 
 ```
 PUT  /projects/<id>/packages/generic/analista-hub/<versao>/<arquivo>
