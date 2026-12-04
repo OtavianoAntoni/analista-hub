@@ -633,6 +633,131 @@ public sealed partial class MainWindow : Window
         return panel;
     }
 
+    /// <summary>
+    /// VSC-004 — editor dos servidores do painel do VSC.
+    ///
+    /// Endereço de infraestrutura não pode morar no repositório, então a tela é o lugar de informar:
+    /// uma linha por servidor, no formato <c>RÓTULO|endereço[:porta]</c>. Grava na chave
+    /// <c>vsc-log.vscs</c> do <c>config.local.json</c> (arquivo da máquina, fora do git) e recarrega a
+    /// frota do painel já aberto, sem reiniciar.
+    /// </summary>
+    private StackPanel BuildVscServersEditor()
+    {
+        var painel = new StackPanel { Spacing = 8 };
+
+        var caixa = new TextBox
+        {
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.NoWrap,
+            FontFamily = new FontFamily("Consolas"),
+            FontSize = 12.5,
+            Height = 96,
+            PlaceholderText = "VSC 1|192.0.2.10|30",
+            Text = string.Join(Environment.NewLine, LocalConfig.GetList("vsc-log.vscs"))
+        };
+
+        var aviso = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+
+        var salvar = new Button { Content = "Salvar servidores" };
+        if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var estilo) && estilo is Style s)
+            salvar.Style = s;
+
+        salvar.Click += (_, _) =>
+        {
+            var (itens, problema) = ParseVscServers(caixa.Text);
+            if (problema is not null)
+            {
+                aviso.Text = problema;
+                aviso.Foreground = new SolidColorBrush(UiKit.Bad);
+                aviso.Visibility = Visibility.Visible;
+                return;
+            }
+
+            var gravou = LocalConfig.Set("vsc-log.vscs", string.Join(";", itens));
+            AppPaths.Log($"VSC: {itens.Count} servidor(es) gravado(s) na configuração local — ok={gravou}");
+
+            aviso.Text = gravou
+                ? (itens.Count == 0
+                    ? "Nenhum servidor configurado — o painel abre avisando."
+                    : $"{itens.Count} servidor(es) salvo(s). O painel já usa esta lista.")
+                : "Não consegui gravar o arquivo de configuração — veja o log.";
+            aviso.Foreground = new SolidColorBrush(gravou ? UiKit.Ok : UiKit.Bad);
+            aviso.Visibility = Visibility.Visible;
+
+            ToolPanels.ReloadFleet();
+        };
+
+        painel.Children.Add(Muted("Uma linha por servidor, no formato RÓTULO|endereço[:porta]|teto_em_min|DDDs. " +
+                                  "Exemplo: VSC 1|192.0.2.10|30|11,21 — porta 80 quando não informada. " +
+                                  "O teto de janela é o custo da leitura: o aparelho mais movimentado gasta " +
+                                  "~15 s por minuto de log (sem teto, 30 min). Os DDDs fazem a ferramenta " +
+                                  "consultar só o servidor da região do número; sem eles, consulta todos. " +
+                                  "Estes dados ficam só nesta máquina."));
+        painel.Children.Add(caixa);
+        painel.Children.Add(salvar);
+        painel.Children.Add(aviso);
+        return painel;
+    }
+
+    /// <summary>
+    /// Valida o texto do editor: devolve os itens normalizados ou a primeira frase de erro.
+    /// Regra: cada linha precisa de rótulo e endereço; porta, quando existir, tem de ser número válido.
+    /// </summary>
+    private static (List<string> Items, string? Problema) ParseVscServers(string texto)
+    {
+        var itens = new List<string>();
+        // quebra por LF (char 10) e Trim() em cada linha: Trim descarta o CR do fim
+        var linhas = (texto ?? "").Split((char)10);
+
+        for (var i = 0; i < linhas.Length; i++)
+        {
+            var linha = linhas[i].Trim();
+            if (linha.Length == 0) continue;
+
+            // RÓTULO|endereço[:porta]|teto_em_minutos|DDDs — teto e DDDs são opcionais
+            var partes = linha.Split('|', StringSplitOptions.TrimEntries);
+            if (partes.Length < 2 || partes.Length > 4)
+                return (itens, $"Linha {i + 1}: use RÓTULO|endereço[:porta]|teto_em_min|DDDs " +
+                               "(teto e DDDs são opcionais).");
+
+            var rotulo = partes[0];
+            var endereco = partes[1];
+            if (rotulo.Length == 0 || endereco.Length == 0)
+                return (itens, $"Linha {i + 1}: rótulo e endereço não podem ficar vazios.");
+
+            var doisPontos = endereco.LastIndexOf(':');
+            if (doisPontos > 0)
+            {
+                var porta = endereco[(doisPontos + 1)..];
+                if (!int.TryParse(porta, out var numero) || numero <= 0 || numero > 65535)
+                    return (itens, $"Linha {i + 1}: porta «{porta}» inválida (1 a 65535).");
+            }
+
+            var extras = "";
+            if (partes.Length >= 3 && partes[2].Length > 0)
+            {
+                if (!int.TryParse(partes[2], out var minutos) || minutos <= 0 || minutos > 24 * 60)
+                    return (itens, $"Linha {i + 1}: teto «{partes[2]}» inválido (1 a 1440 minutos).");
+                extras = "|" + minutos;
+            }
+
+            if (partes.Length == 4 && partes[3].Length > 0)
+            {
+                var ddds = partes[3].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (ddds.Length == 0) return (itens, $"Linha {i + 1}: informe os DDDs separados por vírgula (ex.: 11,21).");
+                foreach (var d in ddds)
+                    if (!int.TryParse(d, out var n) || n < 11 || n > 99)
+                        return (itens, $"Linha {i + 1}: DDD «{d}» inválido (11 a 99).");
+                extras += "|" + string.Join(",", ddds);
+            }
+
+            var item = $"{rotulo}|{endereco}{extras}";
+            if (!itens.Contains(item, StringComparer.OrdinalIgnoreCase)) itens.Add(item);
+        }
+
+        return (itens, null);
+    }
+
     // ================================================================== início
     private void ShowHome()
     {
@@ -728,9 +853,9 @@ public sealed partial class MainWindow : Window
 
                     aviso.Visibility = Visibility.Collapsed;
 
-                    if (tool.IsDataset)
+                    if (tool.OpensPanel)
                     {
-                        SsePanelController.Open(valor);
+                        ToolPanels.Open(tool, valor);
                         return;
                     }
 
@@ -902,14 +1027,14 @@ public sealed partial class MainWindow : Window
         how.Children.Add(KeyValue("Busca / atalho", $"{App.Settings.Hotkey} → digite o nome da ferramenta → Enter"));
         how.Children.Add(KeyValue("Exemplo", tool.Examples.Count > 0 ? string.Join("   ·   ", tool.Examples) : "—"));
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0) };
-        if (tool.IsDataset)
+        if (tool.OpensPanel)
         {
             var openData = new Button
             {
-                Content = "Abrir consulta",
+                Content = tool.IsPanel ? "Abrir painel" : "Abrir consulta",
                 Style = (Style)Application.Current.Resources["AccentButtonStyle"]
             };
-            openData.Click += (_, _) => SsePanelController.Open();
+            openData.Click += (_, _) => ToolPanels.Open(tool);
             actions.Children.Add(openData);
 
             var openHudData = new Button { Content = "Abrir no comando" };
@@ -926,6 +1051,11 @@ public sealed partial class MainWindow : Window
         }
         how.Children.Add(actions);
         AddBlock("Como executar", how);
+
+        // VSC-004: servidores do VSC são configuração da máquina. A tela é o lugar de informar o
+        // endereço — o repositório é público e nunca traz IP de infraestrutura.
+        if (tool.IsPanel && string.Equals(tool.Id, ToolPanels.VscToolId, StringComparison.OrdinalIgnoreCase))
+            AddBlock("Servidores do VSC", BuildVscServersEditor());
 
         // base local: transparência de onde vêm os dados e como atualizar
         if (tool.IsDataset)
@@ -1464,7 +1594,7 @@ public sealed partial class MainWindow : Window
         MostrarEstado();
 
         // CFG-003: o que o atalho faz quando é acionado — por ferramenta, com padrão explícito
-        if (!tool.IsDataset && tool.Inputs.Count > 0)
+        if (!tool.OpensPanel && tool.Inputs.Count > 0)
         {
             var comportamento = new StackPanel { Spacing = 6 };
             var atual = SettingsService.ShortcutBehaviorFor(tool.Id);

@@ -89,8 +89,15 @@ public sealed class AppSettings
 
 public static class AppPaths
 {
+    /// <summary>
+    /// Modo de teste (ANALISTAHUB_TESTE=1): instância paralela, com dados próprios e sem bandeja nem
+    /// atalho global. Existe para verificar a interface sem tocar na sessão de quem está trabalhando.
+    /// </summary>
+    public static bool IsTest { get; } = Environment.GetEnvironmentVariable("ANALISTAHUB_TESTE") == "1";
+
     public static string DataDir { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AnalistaHub");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        IsTest ? "AnalistaHub-teste" : "AnalistaHub");
 
     public static string ToolsDir => Path.Combine(DataDir, "tools");
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");

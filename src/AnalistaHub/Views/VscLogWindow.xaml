@@ -1,0 +1,260 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="AnalistaHub.Views.VscLogWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid x:Name="RootGrid" Background="{ThemeResource HubPageBackground}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- cabeçalho -->
+        <Grid Padding="18,14,18,6" ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <FontIcon x:Name="HeaderIcon" Glyph="&#xE717;" FontSize="20" VerticalAlignment="Top"
+                      Margin="0,2,0,0" Foreground="{StaticResource HubAccentBrush}" />
+
+            <StackPanel Grid.Column="1" Spacing="1">
+                <TextBlock Text="VSC Log Monitor" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock x:Name="SubtitleText" Style="{StaticResource HubSubtitle}" FontSize="11.5"
+                           Text="Diagnóstico de tentativa de ligação no log do VSC." />
+            </StackPanel>
+
+            <!-- estado + arquivo: no cabeçalho, onde a pintura é estável em qualquer altura de janela -->
+            <StackPanel Grid.Column="2" Spacing="1" VerticalAlignment="Top" Margin="0,2,0,0">
+                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                    <Ellipse x:Name="LiveDot" Width="7" Height="7" VerticalAlignment="Center"
+                             Fill="{ThemeResource HubUnknown}" />
+                    <TextBlock x:Name="StatusText" FontSize="10.5" TextAlignment="Right"
+                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MaxWidth="560"
+                               Foreground="{ThemeResource HubDimText}" />
+                </StackPanel>
+                <TextBlock x:Name="FileText" FontSize="10" TextAlignment="Right"
+                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                           MaxWidth="560" Foreground="{ThemeResource HubDimText}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- controles -->
+        <Grid Grid.Row="1" Padding="18,4,18,12" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Spacing="2">
+                <TextBlock Text="NÚMERO (DID)" FontSize="9.5" CharacterSpacing="70"
+                           Foreground="{ThemeResource HubDimText}" />
+                <TextBox x:Name="NumberBox" Width="196" FontFamily="Consolas" FontSize="13"
+                         PlaceholderText="DDD + número" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Spacing="2">
+                <TextBlock Text="ORIGEM DO TESTE" FontSize="9.5" CharacterSpacing="70"
+                           Foreground="{ThemeResource HubDimText}" />
+                <TextBox x:Name="OriginBox" Width="132" FontFamily="Consolas" FontSize="13"
+                         PlaceholderText="opcional" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Spacing="2">
+                <TextBlock Text="JANELA" FontSize="9.5" CharacterSpacing="70"
+                           Foreground="{ThemeResource HubDimText}" />
+                <ComboBox x:Name="WindowBox" Width="116" FontSize="12.5">
+                    <ComboBoxItem Content="5 min" Tag="5" />
+                    <ComboBoxItem Content="15 min" Tag="15" />
+                    <ComboBoxItem Content="30 min" Tag="30" />
+                    <ComboBoxItem Content="60 min" Tag="60" />
+                </ComboBox>
+            </StackPanel>
+
+            <StackPanel Grid.Column="3" Spacing="2" Orientation="Horizontal" VerticalAlignment="Bottom">
+                <Button x:Name="QueryButton" Content="Consultar" FontSize="12.5" FontWeight="SemiBold"
+                        Style="{StaticResource AccentButtonStyle}" Padding="14,6" />
+                <ToggleButton x:Name="ListenToggle" Content="Escutar" FontSize="12.5" Padding="14,6"
+                              Margin="6,0,0,0" />
+            </StackPanel>
+
+            <!-- chips da frota: preenchidos em código a partir do config.local.json -->
+            <StackPanel x:Name="FleetChips" Grid.Column="4" Orientation="Horizontal" Spacing="6"
+                        HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+        </Grid>
+
+        <!-- corpo: lista de tentativas | detalhe da tentativa -->
+        <Grid Grid.Row="2" BorderThickness="0,1,0,1" BorderBrush="{ThemeResource HubStroke}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="330" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Grid>
+                <ListView x:Name="SessionList" SelectionMode="Single" Padding="6"
+                          BorderThickness="0" Background="Transparent">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Padding="5,4" RowSpacing="2">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <Grid ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding When}" FontFamily="Consolas" FontSize="11.5"
+                                               Foreground="{ThemeResource HubDimText}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Vsc}" FontSize="10.5"
+                                               Foreground="{ThemeResource HubDimText}" />
+                                    <Border Grid.Column="2" Background="{Binding TagBackground}" CornerRadius="3"
+                                            Padding="5,1">
+                                        <TextBlock Text="{Binding TagText}" Foreground="{Binding TagBrush}"
+                                                   FontSize="9.5" FontWeight="Bold" />
+                                    </Border>
+                                </Grid>
+
+                                <TextBlock Grid.Row="1" Text="{Binding Id}" FontFamily="Consolas" FontSize="10.5"
+                                           Foreground="{ThemeResource HubMonoValue}" TextTrimming="CharacterEllipsis"
+                                           TextWrapping="NoWrap" />
+
+                                <Grid Grid.Row="2" ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Summary}" FontSize="10.5"
+                                               Foreground="{ThemeResource HubDimText}" TextTrimming="CharacterEllipsis"
+                                               TextWrapping="NoWrap" />
+                                    <TextBlock Grid.Column="1" Text="novo" FontSize="9.5" FontWeight="SemiBold"
+                                               Foreground="{ThemeResource HubOk}"
+                                               Visibility="{Binding NewVisibility}" />
+                                </Grid>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+
+                <TextBlock x:Name="EmptyListText" Margin="18" FontSize="12" TextWrapping="Wrap"
+                           VerticalAlignment="Top" Foreground="{ThemeResource HubDimText}"
+                           Text="Digite o número e clique em Consultar (ou ligue para o número com a escuta ativa)." />
+            </Grid>
+
+            <ScrollViewer x:Name="DetailScroll" Grid.Column="1" Padding="16,12,16,12"
+                          BorderThickness="1,0,0,0" BorderBrush="{ThemeResource HubStroke}">
+                <StackPanel x:Name="DetailPanel" Spacing="10">
+
+                    <TextBlock x:Name="DetailEmptyText" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{ThemeResource HubDimText}"
+                               Text="Selecione uma tentativa na lista para ver as rotas, a mídia e o CDR." />
+
+                    <StackPanel x:Name="DetailBody" Spacing="10" Visibility="Collapsed">
+
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="1">
+                                <TextBlock Text="ORIGEM" FontSize="9.5" CharacterSpacing="70"
+                                           Foreground="{ThemeResource HubDimText}" />
+                                <TextBlock x:Name="OriginText" FontFamily="Consolas" FontSize="12.5"
+                                           TextWrapping="Wrap" Foreground="{ThemeResource HubMonoValue}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="1">
+                                <TextBlock Text="PEDIDO" FontSize="9.5" CharacterSpacing="70"
+                                           Foreground="{ThemeResource HubDimText}" />
+                                <TextBlock x:Name="RequestText" FontFamily="Consolas" FontSize="12.5"
+                                           TextWrapping="Wrap" Foreground="{ThemeResource HubMonoValue}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock x:Name="FactsText" FontSize="11.5" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource HubDimText}" />
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="ROTAS TENTADAS (NA ORDEM)" FontSize="9.5" CharacterSpacing="70"
+                                       Foreground="{ThemeResource HubDimText}" />
+                            <ItemsControl x:Name="RoutesList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnSpacing="8" Padding="0,5">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="20" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="220" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <TextBlock Text="{Binding Index}" FontSize="11"
+                                                       Foreground="{ThemeResource HubDimText}" />
+
+                                            <TextBlock Grid.Column="1" Text="{Binding Uri}" FontFamily="Consolas"
+                                                       FontSize="12" TextWrapping="Wrap" />
+
+                                            <TextBlock Grid.Column="2" Text="{Binding Destinations}"
+                                                       FontFamily="Consolas" FontSize="11" TextWrapping="Wrap"
+                                                       Foreground="{ThemeResource HubDimText}" />
+
+                                            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6">
+                                                <Border Background="{Binding CodeBackground}" CornerRadius="3"
+                                                        Padding="6,1">
+                                                    <TextBlock Text="{Binding CodeText}" Foreground="{Binding CodeBrush}"
+                                                               FontSize="10.5" FontWeight="Bold" />
+                                                </Border>
+                                                <TextBlock Text="CAUSA" FontSize="9.5" FontWeight="Bold"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{ThemeResource HubWarn}"
+                                                           Visibility="{Binding CauseVisibility}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <TextBlock x:Name="MediaText" FontSize="11.5" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource HubDimText}" Visibility="Collapsed" />
+
+                        <Border Background="{ThemeResource HubTile}" CornerRadius="6" Padding="10,8">
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CdrText" FontSize="11.5" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource HubDimText}" />
+                                <TextBlock x:Name="VerdictText" FontSize="13.5" FontWeight="SemiBold"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="RawButton" Content="ver linhas cruas" FontSize="11.5" Padding="10,4" />
+                            <Button x:Name="CopyButton" Content="copiar evidência" FontSize="11.5" Padding="10,4" />
+                            <TextBlock x:Name="CopiedText" Text="copiado" FontSize="11" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource HubOk}" Visibility="Collapsed" />
+                        </StackPanel>
+
+                        <Border x:Name="RawBorder" Visibility="Collapsed" BorderThickness="0,1,0,0"
+                                BorderBrush="{ThemeResource HubStroke}" Padding="0,8,0,0">
+                            <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
+                                <TextBlock x:Name="RawText" FontFamily="Consolas" FontSize="10.5"
+                                           TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                           Foreground="{ThemeResource HubDimText}" />
+                            </ScrollViewer>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</Window>

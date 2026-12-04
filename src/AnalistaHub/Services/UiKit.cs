@@ -12,9 +12,20 @@ public static class UiKit
 {
     public static IntPtr Hwnd(Window window) => WinRT.Interop.WindowNative.GetWindowHandle(window);
 
+    /// <summary>
+    /// HWND da janela, ou zero quando o Windows ainda não a criou (janela recém-construída no mesmo
+    /// ciclo). Evita NullReferenceException de <see cref="Hwnd"/> em quem só quer medir DPI/posição.
+    /// </summary>
+    public static IntPtr HwndSafe(Window window)
+    {
+        try { return Hwnd(window); } catch { return IntPtr.Zero; }
+    }
+
     public static double Scale(Window window)
     {
-        var dpi = Native.GetDpiForWindow(Hwnd(window));
+        var hwnd = HwndSafe(window);
+        if (hwnd == IntPtr.Zero) return 1.0;      // janela ainda sem HWND: assume 100 % em vez de explodir
+        var dpi = Native.GetDpiForWindow(hwnd);
         return dpi <= 0 ? 1.0 : dpi / 96.0;
     }
 

@@ -52,7 +52,9 @@ problema de catálogo, não de digitação.
    máquina e o HUB reassina quando o conteúdo muda.
 2. `id`, `name`, `description` preenchidos e **ou** `script` (ferramenta que executa
    programa) **ou** `kind: "dataset"` + `dataset` (ferramenta que consulta uma base local, sem
-   processo e sem rede — o painel é próprio, ver `docs/FERRAMENTA-CONSULTA-SSE.md`).
+   processo e sem rede — o painel é próprio, ver `docs/FERRAMENTA-CONSULTA-SSE.md`) **ou**
+   `kind: "panel"` (ferramenta cuja janela é código do app, sem script e sem base — ver
+   `docs/FERRAMENTA-VSC-LOG.md`; o `--check-tools` não exige script nesse tipo).
 3. Nome que o analista consiga achar: a busca é por nome/descrição, então `name` e `description`
    são a interface de invocação. Nada de código curto no manifesto.
 4. Saída declarada (`output.valueLabel`) dizendo **o que** é copiado. Se a ferramenta tem um valor de

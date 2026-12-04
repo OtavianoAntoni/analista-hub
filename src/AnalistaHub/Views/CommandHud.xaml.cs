@@ -99,7 +99,7 @@ public sealed partial class CommandHud : Window
                     if (row is not null) ResultsList.SelectedItem = row;
 
                     // `--hud <id>` abre já nos campos — o mesmo estado de digitar o nome e dar Enter.
-                    if (tool.Inputs.Count > 0 && !tool.IsDataset) abrirCampos = tool;
+                    if (tool.Inputs.Count > 0 && !tool.OpensPanel) abrirCampos = tool;
                 }
             }
 
@@ -351,11 +351,11 @@ public sealed partial class CommandHud : Window
 
     private async Task InvokeToolAsync(ToolManifest tool)
     {
-        // ferramenta de base local: não executa processo, abre o painel de consulta
-        if (tool.IsDataset)
+        // ferramenta de base local ou de painel próprio: não executa processo, abre o painel dela
+        if (tool.OpensPanel)
         {
             HideHud();
-            SsePanelController.Open();
+            ToolPanels.Open(tool);
             return;
         }
 
@@ -375,7 +375,7 @@ public sealed partial class CommandHud : Window
         // Antes o painel abria vazio para ela e o Enter seguinte mandava a ferramenta para o
         // ToolRunner, que devolvia "Script da ferramenta não encontrado:" — truncado, porque o
         // script é vazio. Agora ela fica só destacada na lista e o Enter abre pelo caminho próprio.
-        if (tool.IsDataset || tool.Inputs.Count == 0)
+        if (tool.OpensPanel || tool.Inputs.Count == 0)
         {
             _active = null;
             _boxes.Clear();
@@ -735,16 +735,16 @@ public sealed partial class CommandHud : Window
     {
         if (_busy) return;
 
-        AppPaths.Log($"hud execute: «{tool.Id}» kind={(tool.IsDataset ? "dataset" : "script")} " +
+        AppPaths.Log($"hud execute: «{tool.Id}» kind={(tool.IsPanel ? "panel" : tool.IsDataset ? "dataset" : "script")} " +
                      $"script=\"{tool.Script}\" campos={tool.Inputs.Count}");
 
-        // SQ-004: base local nunca executa processo. Se algum caminho chegar aqui com uma ferramenta
-        // dataset, o destino certo é o painel dela — não o ToolRunner.
-        if (tool.IsDataset)
+        // SQ-004: painel (base local ou janela própria) nunca executa processo. Se algum caminho
+        // chegar aqui com uma ferramenta de painel, o destino certo é o painel dela — não o ToolRunner.
+        if (tool.OpensPanel)
         {
-            AppPaths.Log($"hud execute: «{tool.Id}» é base local — abrindo o painel");
+            AppPaths.Log($"hud execute: «{tool.Id}» abre painel — nada a executar");
             HideHud();
-            SsePanelController.Open();
+            ToolPanels.Open(tool);
             return;
         }
 

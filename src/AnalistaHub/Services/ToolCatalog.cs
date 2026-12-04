@@ -126,7 +126,12 @@ public sealed class ToolCatalog
             var problems = new List<string>();
             if (string.IsNullOrWhiteSpace(tool.Id)) problems.Add("sem \"id\"");
             if (string.IsNullOrWhiteSpace(tool.Name)) problems.Add("sem \"name\"");
-            if (tool.IsDataset)
+            if (tool.IsPanel)
+            {
+                // VSC-001: painel é janela implementada no app — não declara script nem base local.
+                // Sem esta exceção o manifesto entraria como "sem script" e a ferramenta sumiria.
+            }
+            else if (tool.IsDataset)
             {
                 if (string.IsNullOrWhiteSpace(tool.Dataset)) problems.Add("tipo dataset sem \"dataset\"");
                 else if (!tool.DatasetExists) problems.Add($"base não encontrada: {tool.ExpandedDataset}");

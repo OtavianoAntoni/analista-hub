@@ -111,6 +111,27 @@ escolha entre vários resultados.
 O arquivo da base é procurado primeiro em `%LOCALAPPDATA%\AnalistaHub\` (atualização sem reinstalar)
 e depois em `data\` ao lado do executável. Detalhes em `docs/FERRAMENTA-CONSULTA-SSE.md`.
 
+## Ferramenta de painel próprio (`kind: "panel"`)
+
+Terceira natureza: a ferramenta **não executa script** e **não tem base local** — ela abre uma janela
+implementada no próprio HUB. Exemplo: **VSC Log Monitor**, que lê o log do VSC e responde a tentativa
+de ligação de um número. O manifesto só declara identidade, ícone, campos e descrição; o painel é
+código (`Views/VscLogWindow`). Busca rápida, card do Início, atalho de ativação e bandeja abrem pelo
+mesmo caminho (`Views/ToolPanels.cs`).
+
+```json
+{
+  "id": "vsc-log",
+  "name": "VSC Log Monitor",
+  "kind": "panel",
+  "icon": "material:phone"
+}
+```
+
+O `--check-tools` **não** exige script nem base para esse tipo; a configuração da máquina (no caso,
+a lista de VSC) fica em `config.local.json` sob `vsc-log.vscs`. Detalhes em
+`docs/FERRAMENTA-VSC-LOG.md`.
+
 ## Configuração local (o que não vai para o repositório)
 
 Endereço de serviço, caminho de cofre e qualquer identificador de infraestrutura **não ficam no

@@ -10,7 +10,7 @@ public sealed class ToolInput
     public string Label { get; set; } = "";
     /// <summary>Argumento passado ao script, ex.: "-Ip".</summary>
     public string Arg { get; set; } = "";
-    /// <summary>text | ip | mac</summary>
+    /// <summary>text | ip | mac | phone</summary>
     public string Type { get; set; } = "text";
     /// <summary>
     /// Campo de IP que pede ping do destino enquanto o analista digita (NET-001, regra R14).
@@ -148,7 +148,7 @@ public sealed class ToolManifest
     /// Trocar o ícone é editar esta linha: nenhum código muda.
     /// </summary>
     public string Icon { get; set; } = "\uE8A7";
-    /// <summary>script (executa um programa) | dataset (consulta uma base local, sem processo).</summary>
+    /// <summary>script (executa um programa) | dataset (consulta uma base local) | panel (janela própria no HUB).</summary>
     public string Kind { get; set; } = "script";
     /// <summary>Base local da ferramenta do tipo dataset, relativa à pasta do app ou absoluta.</summary>
     public string Dataset { get; set; } = "";
@@ -214,6 +214,17 @@ public sealed class ToolManifest
     /// <summary>Ferramenta que consulta uma base local: não executa processo nenhum.</summary>
     [JsonIgnore]
     public bool IsDataset => string.Equals(Kind, "dataset", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Ferramenta que abre uma janela própria do HUB (VSC-001). Não executa script nem tem base local:
+    /// o painel é código do app, e a interface de invocação continua a mesma (nome/descrição/atalho).
+    /// </summary>
+    [JsonIgnore]
+    public bool IsPanel => string.Equals(Kind, "panel", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Abre um painel (base local ou janela própria) em vez de executar um script.</summary>
+    [JsonIgnore]
+    public bool OpensPanel => IsDataset || IsPanel;
 
     [JsonIgnore]
     public string ExpandedDataset =>

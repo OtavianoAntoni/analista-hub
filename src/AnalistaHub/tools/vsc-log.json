@@ -1,0 +1,28 @@
+{
+  "id": "vsc-log",
+  "name": "VSC Log Monitor",
+  "category": "VSC",
+  "kind": "panel",
+  "description": "Consulta a tentativa de ligação de um número no log do VSC e mostra a rota, a mídia e o veredito.",
+  "longDescription": "Abre a bancada do Log Monitor do VSC: digite o número (DID) e escolha a janela para ver a cascata de rotas tentadas com o código SIP de cada uma, as portas de áudio do media relay e o CDR com o veredito (atendida, falha com a causa, sem resposta). Com Escutar ligado, o painel espera a chamada aparecer no log e monta o resultado sozinho, sem precisar saber o horário. Aceita a frota inteira: cada VSC configurado vira um filtro na tela, e a mesma consulta roda em todos de uma vez.",
+  "icon": "material:phone",
+  "inputs": [
+    {
+      "key": "numero",
+      "label": "Número (DID)",
+      "type": "phone",
+      "required": true,
+      "emptyUsesClipboard": false,
+      "placeholder": "DDD + número",
+      "hint": "com ou sem 55 / 9º dígito — a ferramenta normaliza",
+      "example": "11999990000"
+    }
+  ],
+  "output": {
+    "default": "clipboard",
+    "allowed": [ "clipboard" ],
+    "valueLabel": "veredito da tentativa"
+  },
+  "examples": [ "11999990000", "5511999990000" ],
+  "notes": "Os servidores do VSC são configurados na própria ferramenta (página dela, em Configurações) ou na chave vsc-log.vscs do config.local.json — endereço nunca vai para o repositório. Diagnóstico sem interface: AnalistaHub.exe --vsc-scan <numero>."
+}
