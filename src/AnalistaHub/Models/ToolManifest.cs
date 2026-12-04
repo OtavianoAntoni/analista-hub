@@ -121,6 +121,12 @@ public sealed class NetworkRequirement
     public int Port { get; set; }
 
     /// <summary>
+    /// Mostra o botão "Testar conexão" (TCP) na página da ferramenta. `false` no manifesto quando a
+    /// ferramenta já testa a conexão no próprio fluxo — evita dois botões com o mesmo nome (CX-MKT-008).
+    /// </summary>
+    public bool Probe { get; set; } = true;
+
+    /// <summary>
     /// Chave do config.local.json de onde o host veio (ex.: "mkt-serial.host"). Preenchida pelo
     /// catálogo ANTES de resolver <c>${CFG:...}</c>; a página da ferramenta usa para editar o host
     /// sem depender do id. Vazia = host fixo no manifesto, sem editor na UI.

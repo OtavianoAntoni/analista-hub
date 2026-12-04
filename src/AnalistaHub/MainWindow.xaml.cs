@@ -357,6 +357,9 @@ public sealed partial class MainWindow : Window
         RenderSelectedPage();
     }
 
+    /// <summary>Rola o conteúdo da página (usado pelo modo de teste para capturar o que está abaixo da dobra).</summary>
+    public void ScrollTo(double offset) => ContentScroll.ChangeView(null, offset, null);
+
     /// <summary>Navega para uma página por identificador (usado por --page e pelo painel).</summary>
     public void NavigateTo(string page)
     {
@@ -1059,10 +1062,14 @@ public sealed partial class MainWindow : Window
         {
             foreach (var field in tool.Inputs)
             {
-                var line = string.IsNullOrWhiteSpace(field.Hint) ? "" : $"  ({field.Hint})";
                 var required = field.Required ? "obrigatório" : "opcional";
-                var clip = field.EmptyUsesClipboard ? " · vazio = clipboard" : "";
-                requirements.Children.Add(KeyValue($"Entrada: {field.Label}", $"{field.Type} · {required}{clip}{line}"));
+                // CX-MKT-003: "vazio = clipboard" e o detalhe (CIDR, formato) são comentário extra;
+                // tipo e obrigatoriedade ficam sempre visíveis.
+                var detalhe = App.Settings.ShowExtras
+                    ? (field.EmptyUsesClipboard ? " · vazio = clipboard" : "") +
+                      (string.IsNullOrWhiteSpace(field.Hint) ? "" : $" · {field.Hint}")
+                    : "";
+                requirements.Children.Add(KeyValue($"Entrada: {field.Label}", $"{field.Type} · {required}{detalhe}"));
             }
         }
 
@@ -1146,8 +1153,9 @@ public sealed partial class MainWindow : Window
 
             servidor.Children.Add(linhaHost);
             servidor.Children.Add(statusHost);
-            servidor.Children.Add(Muted("Fica em " + LocalConfig.FilePath + ". Testar conexão mede só o " +
-                "TCP: não consulta o inventário nem valida a senha."));
+            // CX-MKT-004: caminho do arquivo e o alcance do teste são comentário extra
+            AddExtra(servidor, "Fica em " + LocalConfig.FilePath + ". Testar conexão mede só o " +
+                "TCP: não consulta o inventário nem valida a senha.");
             requirements.Children.Add(servidor);
         }
 
@@ -1246,7 +1254,9 @@ public sealed partial class MainWindow : Window
                 if (suppress) return;              // regra 3.1: só por interação do usuário
                 debounce?.Stop();
                 debounce = DispatcherQueue.CreateTimer();
-                debounce.Interval = TimeSpan.FromMilliseconds(320);   // regra 3.2
+                // CX-MKT-006: o texto cita este número; ajustável por <tool>.auth-debounce-ms
+                debounce.Interval = TimeSpan.FromMilliseconds(
+                    Math.Clamp(LocalConfig.Int(tool.Id + ".auth-debounce-ms", 320), 50, 2000));   // regra 3.2
                 debounce.IsRepeating = false;
                 debounce.Tick += (_, _) => RunValidationAsync();
                 debounce.Start();
@@ -1331,9 +1341,18 @@ public sealed partial class MainWindow : Window
             credPanel.Children.Add(credActions);
             credPanel.Children.Add(credStatus);
 
-            credPanel.Children.Add(Muted(canValidate
-                ? "Guardadas com a criptografia do seu usuário do Windows (DPAPI). A senha é conferida no serviço 320 ms depois que você para de digitar."
-                : "Esta ferramenta ainda não declarou como validar credenciais — o HUB guarda, mas não confere."));
+            // CX-MKT-006: como as credenciais são guardadas é comentário extra — e o número citado é o
+            // mesmo que o debounce usa de verdade (`<tool>.auth-debounce-ms`).
+            if (canValidate)
+            {
+                var espera = Math.Clamp(LocalConfig.Int(tool.Id + ".auth-debounce-ms", 320), 50, 2000);
+                AddExtra(credPanel,
+                    $"Guardadas com a criptografia do seu usuário do Windows (DPAPI). A senha é conferida no serviço {espera} ms depois que você para de digitar.");
+            }
+            else
+            {
+                credPanel.Children.Add(Muted("Esta ferramenta ainda não declarou como validar credenciais — o HUB guarda, mas não confere."));
+            }
 
             var initial = Probes.CheckCredentials(tool);
             credStatus.Text = initial.Complete
@@ -1353,25 +1372,38 @@ public sealed partial class MainWindow : Window
         if (tool.Network is not null)
         {
             requirements.Children.Add(KeyValue("Serviço", $"{tool.Network.Label} — {tool.Network.Host}:{tool.Network.Port}"));
-            var probeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-            var probeButton = new Button { Content = "Testar conexão", FontSize = 12 };
-            var probeResult = Muted("não verificado");
-            probeButton.Click += async (_, _) =>
+
+            // CX-MKT-008 / MKT-005: o manifesto decide se a página mostra o teste de TCP. A ferramenta que
+            // já testa a conexão no próprio fluxo (editor de host) traz "probe": false e não ganha um
+            // segundo botão "Testar conexão" acima do texto de cache.
+            if (tool.Network.Probe)
             {
-                probeResult.Text = "testando…";
-                SetToolBusy(true, "testando conexão…");
-                var ok = await Probes.CheckTcpAsync(tool.Network!.Host, tool.Network.Port, 3000);
-                SetToolBusy(false);
-                probeResult.Text = ok
-                    ? $"respondeu ({DateTime.Now:HH:mm:ss})"
-                    : "sem resposta — verifique a VPN";
-            };
-            probeRow.Children.Add(probeButton);
-            probeRow.Children.Add(probeResult);
-            requirements.Children.Add(probeRow);
+                var probeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+                var probeButton = new Button { Content = "Testar conexão", FontSize = 12 };
+                var probeResult = Muted("não verificado");
+                probeButton.Click += async (_, _) =>
+                {
+                    probeResult.Text = "testando…";
+                    SetToolBusy(true, "testando conexão…");
+                    var ok = await Probes.CheckTcpAsync(tool.Network!.Host, tool.Network.Port, 3000);
+                    SetToolBusy(false);
+                    probeResult.Text = ok
+                        ? $"respondeu ({DateTime.Now:HH:mm:ss})"
+                        : "sem resposta — verifique a VPN";
+                };
+                probeRow.Children.Add(probeButton);
+                probeRow.Children.Add(probeResult);
+                requirements.Children.Add(probeRow);
+            }
         }
 
-        if (!string.IsNullOrWhiteSpace(tool.Notes)) requirements.Children.Add(Muted(tool.Notes));
+        // CX-MKT-009: o texto do cache JWT é comentário extra e cita o valor configurado
+        // (`<tool>.jwt-cache-min`, padrão 45 — o que o script já faz).
+        if (!string.IsNullOrWhiteSpace(tool.Notes))
+        {
+            var minutos = Math.Clamp(LocalConfig.Int(tool.Id + ".jwt-cache-min", 45), 1, 1440);
+            AddExtra(requirements, tool.Notes!.Replace("45 min", $"{minutos} min"));
+        }
         // CFG-001: ocultar da busca rápida (a ferramenta continua no menu lateral e na bandeja)
         var visibilityPanel = new StackPanel { Spacing = 8 };
         var hideToggle = new ToggleSwitch
@@ -1484,9 +1516,10 @@ public sealed partial class MainWindow : Window
             Children = { atalhoBtn, atalhoLimpar }
         });
         atalhoPanel.Children.Add(atalhoStatus);
-        atalhoPanel.Children.Add(Muted(
+        // CX-MKT-001
+        AddExtra(atalhoPanel,
             "Atalho de ativação desta ferramenta: dispara sem abrir a busca. O que acontece ao acionar está em " +
-            "«Comportamento do atalho», logo abaixo."));
+            "«Comportamento do atalho», logo abaixo.");
         AddBlock("Atalho de ativação", atalhoPanel);
         MostrarEstado();
 
@@ -1519,9 +1552,10 @@ public sealed partial class MainWindow : Window
                 comportamento.Children.Add(rb);
             }
 
-            comportamento.Children.Add(Muted(
+            // CX-MKT-002
+            AddExtra(comportamento,
                 "Em «Consultar direto», área de transferência vazia ou valor inválido cai para «Aguardar " +
-                "input», com um único aviso dizendo o motivo."));
+                "input», com um único aviso dizendo o motivo.");
             AddBlock("Comportamento do atalho", comportamento);
         }
 

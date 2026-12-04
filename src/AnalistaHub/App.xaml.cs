@@ -220,6 +220,18 @@ public partial class App : Application
         if (pageIndex >= 0 && pageIndex + 1 < cliArgs.Length)
             MainWin.NavigateTo(cliArgs[pageIndex + 1]);
 
+        // Captura do que está abaixo da dobra (as páginas de ferramenta são mais altas que a janela).
+        var scrollIndex = Array.IndexOf(cliArgs, "--scroll");
+        if (scrollIndex >= 0 && scrollIndex + 1 < cliArgs.Length &&
+            double.TryParse(cliArgs[scrollIndex + 1], out var deslocamento))
+        {
+            var scrollTimer = MainWin.DispatcherQueue.CreateTimer();
+            scrollTimer.Interval = TimeSpan.FromMilliseconds(900);
+            scrollTimer.IsRepeating = false;
+            scrollTimer.Tick += (_, _) => MainWin.ScrollTo(deslocamento);
+            scrollTimer.Start();
+        }
+
         // usado em teste e por atalho direto: abre a Consulta SSE já com um termo digitado
         var sseIndex = Array.IndexOf(cliArgs, "--sse");
         if (sseIndex >= 0)

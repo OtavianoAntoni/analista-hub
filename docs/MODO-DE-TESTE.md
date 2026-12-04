@@ -50,6 +50,7 @@ o analista. Use as flags de estado, que rodam depois do primeiro frame:
 |---|---|
 | `--page home\|settings\|<tool-id>` | janela principal na página pedida |
 | `--extras on\|off` | liga/desliga os "comentários extras" (CFG-005) **antes** de montar a página |
+| `--scroll <px>` | rola a página antes da captura (as páginas de ferramenta são mais altas que a janela) |
 | `--sse [termo]` | painel da Consulta SSE, opcionalmente com o termo já digitado |
 | `--preview-toast` | aviso flutuante de exemplo |
 

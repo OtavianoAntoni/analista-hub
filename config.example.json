@@ -9,6 +9,8 @@
   "mkt-serial.host": "CHANGEME-host-do-inventario",
   "mkt-serial.url": "http://CHANGEME-host-do-inventario:3113/api/auth_ep",
   "mkt-serial.cofre": "CHANGEME-caminho-do-cofre-de-credenciais",
+  "mkt-serial.jwt-cache-min": 45,
+  "mkt-serial.auth-debounce-ms": 320,
   "updater.branch": "main",
   "sse-rede.path": "CHANGEME-caminho-do-sse-rede.local.json",
   "sse-rede.candidatos": [
