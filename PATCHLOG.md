@@ -33,6 +33,11 @@ caminho da credencial, na montagem do comando das ferramentas e no canal de atua
   e a linha se perdia no catch; e o `hub.log` crescia sem limite. Agora há um gate e uma geração `.1`.
 - **`%` no script de troca de pasta** — caminho com `%` era expandido pelo cmd na leitura da linha
   (`C:\Users\a%PATH%b`) e o rollback podia apontar para outra pasta; os valores vão escapados (`%%`).
+- **Gate do pacote e ferramenta `panel`** — `build/check-package.ps1` reprovava qualquer pacote que
+  trouxesse o VSC Log, porque o manifesto dele não declara `script` (a janela é código do app). O gate
+  passou a aceitar `kind: panel`, como a regra R2 já previa para o `--check-tools`. Verificado com o zip
+  real da 2.5.0 (exit 0, `vsc-log` listado como painel) e com um zip sabotado sem `mkt_serial.ps1`
+  (exit 1). Foi o que reprovou o primeiro build de `v2.5.0-beta.1`.
 
 ### Nota de canal
 

@@ -145,8 +145,9 @@ O `script` declarado no manifesto tem de **existir dentro do ZIP publicado**, co
 analista — e reinstalar não resolve.
 
 - **Gate no CI:** `build/check-package.ps1` abre o zip final e exige, para cada `tools/*.json`, o
-  arquivo que ele declara (script, ou a base quando `kind: dataset`). Roda no `release.yml` **depois**
-  do empacotamento e **antes** de gerar o instalador.
+  arquivo que ele declara (script; a base quando `kind: dataset`; nada quando `kind: panel`, cuja
+  janela é código do app). Roda no `release.yml` **depois** do empacotamento e **antes** de gerar o
+  instalador.
 - **Gate no app:** `AnalistaHub.exe --check-tools` responde a mesma pergunta na máquina instalada, e o
   instalador chama isso logo depois de extrair (conta `tools*.ps1` no destino e avisa se reprovar).
 - **Nunca renomeie o `.ps1` para "casar" com o id.** O nome faz parte da assinatura e da atualização;
