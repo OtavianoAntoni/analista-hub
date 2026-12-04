@@ -3,6 +3,34 @@
 > Resumo para quem usa o app. Uma seção por versão, no máximo ~10 itens, agrupados por tema.
 > Sem ID interno, sem nome de arquivo, sem detalhe técnico — o texto detalhado fica no `PATCHLOG.md`.
 
+## 2.4.1 — 03/12/2026
+
+**Novidades**
+
+- O instalador agora pergunta se o Analista Hub deve abrir junto com o Windows (já vem marcado). Dá
+  para mudar depois, em Configurações → Inicialização.
+- Novo botão **Comentários extras** em Configurações. Desligado (o padrão), os textos de ajuda técnica
+  — caminhos de arquivo, detalhes internos, dicas — ficam escondidos e a tela fica limpa. Ligando,
+  tudo volta.
+- Em Configurações → Atualizações dá para escolher de qual **branch** o app se atualiza: `main`
+  (versão estável) ou `beta` (versões de teste).
+
+**Correções**
+
+- Quando um script de ferramenta não está na máquina, o aviso agora explica o motivo e o que fazer —
+  e se o problema for um arquivo seu incompleto, o app usa o da instalação em vez de quebrar.
+- A instalação confere se todos os scripts das ferramentas chegaram ao disco e avisa quando algum
+  ficou pelo caminho (antivírus ou política da máquina).
+- O texto sobre os canais de atualização agora diz o que acontece de verdade: o GitHub é o principal e
+  o GitLab só entra se o principal falhar.
+- O botão "Testar conexão" que aparecia duplicado no SN da RB foi removido.
+
+**Simplificação**
+
+- Vários textos técnicos saíram das telas por padrão: assinatura local, caminhos de pasta, detalhes de
+  cache e limites de uso. Continuam disponíveis em **Comentários extras**.
+- A base do Consulta SSE ficou mais limpa: fica à vista só o botão para importar a lista de NMs.
+
 ## 2.4.0 — 27/11/2026
 
 **Novidades**
