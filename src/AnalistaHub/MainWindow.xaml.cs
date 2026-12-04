@@ -1829,14 +1829,19 @@ public sealed partial class MainWindow : Window
             OnContent = "ligado",
             OffContent = "desligado"
         };
-        var startupStatus = Muted(StartupShortcut.Location);
+        var startupStatus = Muted("");
+        startupStatus.Visibility = Visibility.Collapsed;   // só aparece depois de mexer no toggle
         startupToggle.Toggled += (_, _) =>
         {
             var error = StartupShortcut.Set(startupToggle.IsOn);
+            startupStatus.Visibility = Visibility.Visible;
             startupStatus.Text = error ?? (startupToggle.IsOn ? "atalho criado na pasta Inicializar" : "atalho removido");
         };
         startupPanel.Children.Add(startupToggle);
         startupPanel.Children.Add(startupStatus);
+        // CX-GLB-001: o caminho do atalho é comentário extra (o texto vem de StartupShortcut.Location,
+        // que já é ".lnk" — o ".ink" era typo em documento, não no código).
+        AddExtra(startupPanel, StartupShortcut.Location);
         AddBlock("Inicialização", startupPanel);
 
         // aparência
@@ -1893,10 +1898,9 @@ public sealed partial class MainWindow : Window
         dataRow.Children.Add(openTools);
         dataRow.Children.Add(reload);
         dataPanel.Children.Add(dataRow);
-        dataPanel.Children.Add(Muted("Ferramentas do usuário: " + AppPaths.ToolsDir));
-        dataPanel.Children.Add(Muted("Dados: " + AppPaths.DataDir));
-        // SSE-002: o mesmo aviso da página da ferramenta, para a ausência da lista não passar batida.
-        dataPanel.Children.Add(Muted("Lista de NMs: " + SseCatalog.Current.RedeResumo));
+        // CX-GLB-003: os três textos desta seção saíram de vez (decisão do dono: "todos"). Ficam só os
+        // botões. O que saiu: "Ferramentas do usuário: <pasta>", "Dados: <pasta>" e
+        // "Lista de NMs: <resumo>".
         AddBlock("Dados e ferramentas", dataPanel);
 
         // histórico
@@ -2279,10 +2283,10 @@ public sealed partial class MainWindow : Window
         updatePanel.Children.Add(branchCombo);
         AddExtra(updatePanel, "main acompanha a versão estável publicada; beta acompanha o latest.json da branch beta (testes). O download é o mesmo nos dois: um arquivo, conferido por SHA-256 antes de instalar.");
 
-        updatePanel.Children.Add(Muted("Canais: " +
-            string.Join(" → ", UpdateService.Channels().Select(c => c.Name)) +
-            " (o primeiro que responder vale). Configuráveis em config.local.json: " +
-            UpdateService.GitHubRepoKey + " / " + UpdateService.GitLabRepoKey + "."));
+        // CX-GLB-004 / CFG-006: o texto diz o que acontece de verdade (UPD-002: GitHub primário, GitLab
+        // só como fallback) e é comentário extra.
+        var cadeia = string.Join(" → ", UpdateService.Channels().Select(c => c.Name));
+        AddExtra(updatePanel, $"Canais: {cadeia}. O GitHub é o primário; o GitLab só entra se o primário falhar. Configuráveis em config.local.json: {UpdateService.GitHubRepoKey} / {UpdateService.GitLabRepoKey}.");
         updatePanel.Children.Add(Muted("A troca de versão fecha o app, substitui a pasta do programa e abre de novo. Se a versão nova não abrir, a anterior volta sozinha."));
         AddBlock("Atualizações", updatePanel);
         RenderUpdate(UpdateFlow.SyncFromDisk());
@@ -2336,7 +2340,9 @@ public sealed partial class MainWindow : Window
         assinaturaPanel.Children.Add(assinaturaStatus);
         assinaturaPanel.Children.Add(assinaturaDetalhe);
         assinaturaPanel.Children.Add(reassinar);
-        AddBlock("Assinatura local", assinaturaPanel);
+        // CX-GLB-005: "Assinatura local" é detalhe de implementação — com extras desligados a seção não
+        // entra na página. (A assinatura continua acontecendo sozinha no start; o botão é conveniência.)
+        if (App.Settings.ShowExtras) AddBlock("Assinatura local", assinaturaPanel);
 
         // sobre
         var about = new StackPanel { Spacing = 6 };
