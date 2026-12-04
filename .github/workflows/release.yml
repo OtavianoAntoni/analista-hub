@@ -64,6 +64,15 @@ jobs:
           if ((Get-Item $zip).Length -ne $asset.size) { throw "tamanho do manifesto nao confere" }
           Write-Host "ok: $($json.version) · $([math]::Round($asset.size/1MB,1)) MB · $hash"
 
+      # PKG-003: o gate de catálogo roda na PASTA publicada, antes de zipar — ele nunca vê o zip.
+      # Este passo abre o zip final e exige, para cada manifesto, o script que ele declara.
+      - name: Conferir o conteudo do zip (scripts das ferramentas)
+        shell: pwsh
+        run: |
+          $zip = (Get-Item dist/release/*.zip).FullName
+          ./build/check-package.ps1 -Zip $zip
+          if ($LASTEXITCODE -ne 0) { throw "pacote reprovado: falta script de ferramenta no zip (PKG-003)" }
+
       - name: Instalar NSIS
         shell: pwsh
         # O download portátil no SourceForge é instável no runner; o NSIS do chocolatey é fixo e o

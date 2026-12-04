@@ -32,6 +32,33 @@ public static class UpdateService
     /// <summary>Chaves de configuração local (mesmo padrão de <c>MKT-002</c>: default no build, override na máquina).</summary>
     public const string GitHubRepoKey = "updater.github-repo";
     public const string GitLabRepoKey = "updater.gitlab-repo";
+    /// <summary>Branch seguida pelo atualizador (padrão: <c>main</c>).</summary>
+    public const string BranchKey = "updater.branch";
+
+    public const string DefaultBranch = "main";
+
+    /// <summary>
+    /// Branch de atualização efetiva. Aceita só nome simples de branch (letras, dígitos, <c>. - _</c>):
+    /// qualquer outra coisa volta para <c>main</c> — o valor entra numa URL e não pode virar caminho.
+    /// </summary>
+    public static string Branch()
+    {
+        var bruto = LocalConfig.Get(BranchKey);
+        if (string.IsNullOrWhiteSpace(bruto)) bruto = SettingsService.Current.UpdateBranch;
+
+        var nome = (bruto ?? "").Trim().ToLowerInvariant();
+        if (nome.Length == 0 || nome.Length > 64 || nome.StartsWith('-') || nome.EndsWith('-') || nome.Contains(".."))
+            return DefaultBranch;
+
+        foreach (var c in nome)
+            if (!char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_'))
+                return DefaultBranch;
+
+        return nome;
+    }
+
+    /// <summary>Branches oferecidas na tela (o config.local.json aceita qualquer outra).</summary>
+    public static IReadOnlyList<string> BranchesConhecidas { get; } = new[] { "main", "beta" };
 
     /// <summary>Endereço do manifesto no canal primário embutido.</summary>
     public const string DefaultFeedUrl = DefaultGitHubRepo + "/releases/latest/download/latest.json";
@@ -83,16 +110,22 @@ public static class UpdateService
         if (!string.IsNullOrWhiteSpace(configured))
             return new[] { new UpdateChannel("configurado", configured.Trim()) };
 
+        var branch = Branch();
+        var sufixo = string.Equals(branch, DefaultBranch, StringComparison.OrdinalIgnoreCase) ? "" : " · " + branch;
+
         return new[]
         {
-            new UpdateChannel("GitHub", FeedFor(LocalConfig.Get(GitHubRepoKey), DefaultGitHubRepo, gitlab: false)),
-            new UpdateChannel("GitLab", FeedFor(LocalConfig.Get(GitLabRepoKey), DefaultGitLabRepo, gitlab: true))
+            new UpdateChannel("GitHub" + sufixo, FeedFor(LocalConfig.Get(GitHubRepoKey), DefaultGitHubRepo, gitlab: false)),
+            new UpdateChannel("GitLab" + sufixo, FeedFor(LocalConfig.Get(GitLabRepoKey), DefaultGitLabRepo, gitlab: true))
         };
     }
 
     /// <summary>
     /// Três formas aceitas: (a) manifesto/pasta — termina em <c>.json</c>, <c>file://</c>, UNC ou unidade;
-    /// (b) repositório → monta o endereço do manifesto da última release; (c) vazio → default embutido.
+    /// (b) repositório → monta o endereço do manifesto; (c) vazio → default embutido.
+    /// Branch <c>main</c> usa a última release publicada; qualquer outra branch usa o
+    /// <c>latest.json</c> versionado naquela branch (mesmo formato, mesma verificação de SHA-256 —
+    /// não existe segundo caminho de download).
     /// </summary>
     private static string FeedFor(string configured, string fallbackRepo, bool gitlab)
     {
@@ -100,6 +133,15 @@ public static class UpdateService
         if (LooksLikeFeed(raw)) return raw;
 
         var repo = raw.TrimEnd('/');
+        var branch = Branch();
+
+        if (!string.Equals(branch, DefaultBranch, StringComparison.OrdinalIgnoreCase))
+        {
+            return gitlab
+                ? repo + "/-/raw/" + branch + "/latest.json"
+                : repo + "/raw/" + branch + "/latest.json";
+        }
+
         // GitLab: permalink da última release (funciona em self-hosted, sem API e sem token)
         return gitlab
             ? repo + "/-/releases/permalink/latest/downloads/latest.json"

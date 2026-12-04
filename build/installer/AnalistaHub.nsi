@@ -603,6 +603,39 @@ Section "Aplicativo (obrigatório)" SecApp
   Pop $R9
   Delete "$ZipPath"
 
+  ; PKG-003: o zip é conferido no CI (build/check-package.ps1), mas o que chega ao disco pode perder
+  ; arquivo no caminho — política ou antivírus do endpoint removendo .ps1 foi o caso de campo de 02/12.
+  ; Aqui o gate do próprio app responde "esta instalação está utilizável?" e o resultado vai para o log.
+  StrCpy $5 0
+  FindFirst $0 $1 "$INSTDIR\tools\*.ps1"
+  contagem_ps1:
+    StrCmp $1 "" contagem_ps1_fim
+    IntOp $5 $5 + 1
+    FindNext $0 $1
+    Goto contagem_ps1
+  contagem_ps1_fim:
+  FindClose $0
+
+  Push "ferramentas no destino: $5 script(s) .ps1 em $INSTDIR\tools"
+  Call EscreverLog
+  Pop $R9
+
+  Push '"$INSTDIR\AnalistaHub.exe" --check-tools'
+    Call RodarCodigo
+    Pop $6
+  Push "check-tools: exit=$6 (saida completa em %LOCALAPPDATA%\AnalistaHub\cli-last.json)"
+  Call EscreverLog
+  Pop $R9
+
+  ${If} $6 != "0"
+    Push "ATENCAO: --check-tools reprovou esta instalacao ($5 script(s) .ps1 no destino)"
+    Call EscreverLog
+    Pop $R9
+    IfSilent aviso_ferramentas_fim
+    MessageBox MB_ICONEXCLAMATION "A instalação terminou, mas as ferramentas não estão íntegras nesta máquina: $5 script(s) .ps1 encontrados em $INSTDIR\tools.$\r$\n$\r$\nCausa comum: política ou antivírus do endpoint que remove arquivos .ps1.$\r$\n$\r$\nO aplicativo abre, mas as ferramentas de consulta por script não vão funcionar. Peça ao TI a liberação de $INSTDIR\tools\*.ps1 e rode o diagnóstico: AnalistaHub.exe --check-tools."
+    aviso_ferramentas_fim:
+  ${EndIf}
+
   Push 88
   Call Barra
   Pop $R9
@@ -670,6 +703,34 @@ Section "Área de trabalho" SecDesktop
   DetailPrint "Atalho na área de trabalho: $DESKTOP\${APPNAME}.lnk"
 SectionEnd
 
+; PKG-004: marcada por padrão (o desenho do wizard já a deixa selecionada). O atalho é o MESMO que o
+; HUB cria em Configurações → Inicialização (StartupShortcut), então o botão do app reflete e desfaz
+; esta escolha sem código novo.
+Section "Iniciar com o Windows" SecStartup
+  ; pasta Inicializar do USUÁRIO, mesmo no modo todos os usuários: os dados e as ferramentas são do
+  ; perfil de quem instalou, e iniciar para todos os usuários da máquina não é o que o pedido quer.
+  SetShellVarContext current
+  StrCpy $R7 "$SMSTARTUP\${APPNAME}.lnk"
+
+  ${If} ${FileExists} "$R7"
+    ; decisão de 30/11: reinstalação NÃO religa quem desligou no app
+    DetailPrint "Iniciar com o Windows: atalho já existia, mantido."
+    Push "startup: atalho ja existia - mantido ($R7)"
+    Call EscreverLog
+    Pop $R9
+  ${Else}
+    CreateShortcut "$R7" "$INSTDIR\AnalistaHub.exe" "" "$INSTDIR\Assets\app.ico" 0
+    DetailPrint "Iniciar com o Windows: atalho criado em $SMSTARTUP."
+    Push "startup: atalho criado ($R7)"
+    Call EscreverLog
+    Pop $R9
+  ${EndIf}
+
+  ${If} $ModoMaquina == 1
+    SetShellVarContext all
+  ${EndIf}
+SectionEnd
+
 Section "Fixar na barra de tarefas" SecTaskbar
   ; D5: best-effort. O Windows 11 removeu o verbo e a política corporativa pode bloquear:
   ; falhar aqui NUNCA derruba a instalação — a conclusão mostra como fixar à mão.
@@ -686,6 +747,7 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "Baixa o pacote publicado (cerca de 82 MB, fora do instalador), confere o SHA-256 e extrai na pasta escolhida. O tamanho só aparece depois do download."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "Cria o atalho do ${APPNAME} na sua área de trabalho (o atalho do Menu Iniciar é sempre criado)."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecStartup} "Abre o ${APPNAME} junto com o Windows, direto na bandeja (a janela só aparece quando você chamar). Se o atalho já existir, ele é mantido. Você também pode mudar isso depois em Configurações → Inicialização."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecTaskbar} "Pede ao Windows para fixar o atalho na barra de tarefas (pode ser recusado pela política da máquina)."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
@@ -836,10 +898,13 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
   RMDir "$SMPROGRAMS\${APPNAME}"
   Delete "$DESKTOP\${APPNAME}.lnk"
+  ; PKG-004: o atalho da pasta Inicializar (criado pelo instalador ou pelo HUB) sai junto
+  Delete "$SMSTARTUP\${APPNAME}.lnk"
   SetShellVarContext all
   Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
   RMDir "$SMPROGRAMS\${APPNAME}"
   Delete "$DESKTOP\${APPNAME}.lnk"
+  Delete "$SMSTARTUP\${APPNAME}.lnk"
   SetShellVarContext current
 
   DeleteRegKey HKCU "${REGKEY}"

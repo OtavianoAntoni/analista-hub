@@ -625,6 +625,27 @@ public sealed partial class MainWindow : Window
         Foreground = new SolidColorBrush(UiKit.DimText)
     };
 
+    // ---- CFG-005: "comentários extras" ------------------------------------------------
+    // Regra do item: ocultar é NÃO CRIAR o elemento (o painel é montado em código), nunca
+    // Visibility/Opacity — assim o texto também sai da árvore de acessibilidade e do Tab.
+    // Quem alterna a preferência precisa REDESENHAR a página (RenderSelectedPage): o conteúdo já
+    // montado não muda sozinho.
+
+    /// <summary>Texto de comentário extra, ou <c>null</c> quando a preferência está desligada.</summary>
+    private static TextBlock? Extra(string text) => App.Settings.ShowExtras ? Muted(text) : null;
+
+    /// <summary>Acrescenta o comentário extra ao painel só quando a preferência está ligada.</summary>
+    private static void AddExtra(StackPanel panel, string text)
+    {
+        if (Extra(text) is { } bloco) panel.Children.Add(bloco);
+    }
+
+    /// <summary>Bloco inteiro que só existe como comentário extra (some inteiro com a preferência off).</summary>
+    private void AddExtraBlock(string heading, UIElement body)
+    {
+        if (App.Settings.ShowExtras) AddBlock(heading, body);
+    }
+
     private static StackPanel KeyValue(string key, string value)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
@@ -663,7 +684,9 @@ public sealed partial class MainWindow : Window
             titleRow.Children.Add(ToolIcons.Create(tool, 18, 14));
             titleRow.Children.Add(new TextBlock { Text = tool.Name, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             left.Children.Add(titleRow);
-            left.Children.Add(Muted(tool.IsBroken ? "Manifesto com problema: " + tool.LoadError : tool.Description));
+            left.Children.Add(Muted(tool.IsBroken
+                ? "Manifesto com problema: " + tool.LoadError
+                : tool.LoadWarning ?? tool.Description));
             row.Children.Add(left);
 
             var status = new TextBlock { Text = "○", FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
@@ -893,6 +916,10 @@ public sealed partial class MainWindow : Window
                 $"Não foi possível usar esta ferramenta.\n\nMotivo: {tool.LoadError}\n\nArquivo: {tool.SourcePath}"));
             return;
         }
+
+        // PKG-003: o manifesto do usuário foi ignorado a favor do instalado — sem esta linha o analista
+        // não entende por que a edição dele não valeu.
+        if (tool.LoadWarning is not null) AddBlock("Aviso do catálogo", Para(tool.LoadWarning));
 
         // 1 — para que serve
         AddBlock("Para que serve", Para(string.IsNullOrWhiteSpace(tool.LongDescription) ? tool.Description : tool.LongDescription));
@@ -1786,8 +1813,29 @@ public sealed partial class MainWindow : Window
             }
         };
         themePanel.Children.Add(themeCombo);
-        themePanel.Children.Add(Muted("O tema vale para todas as janelas do HUB (principal, busca rápida, aviso e consulta)."));
+        AddExtra(themePanel, "O tema vale para todas as janelas do HUB (principal, busca rápida, aviso e consulta).");
         AddBlock("Aparência", themePanel);
+
+        // CFG-005: o botão que decide se os textos de ajuda técnica aparecem. Alternar REDESENHA a
+        // página (os elementos são criados na montagem) — e o redesenho vai para a fila porque destruir
+        // o próprio ToggleSwitch dentro do evento dele é pedir encrenca.
+        var extrasPanel = new StackPanel { Spacing = 8 };
+        var extrasToggle = new ToggleSwitch
+        {
+            Header = "Comentários extras",
+            IsOn = App.Settings.ShowExtras,
+            OnContent = "ligado",
+            OffContent = "desligado"
+        };
+        extrasToggle.Toggled += (_, _) =>
+        {
+            App.Settings.ShowExtras = extrasToggle.IsOn;
+            SettingsService.Save();
+            DispatcherQueue.TryEnqueue(RenderSelectedPage);
+        };
+        extrasPanel.Children.Add(extrasToggle);
+        extrasPanel.Children.Add(Muted("Mostra os textos de ajuda técnica (caminhos de arquivo, detalhes de implementação e dicas). Desligado, a tela fica só com o que é preciso para operar as ferramentas."));
+        AddBlock("Comentários extras", extrasPanel);
 
         // dados e ferramentas
         var dataPanel = new StackPanel { Spacing = 8 };
@@ -2167,6 +2215,27 @@ public sealed partial class MainWindow : Window
         updatePanel.Children.Add(updateStatus);
         updatePanel.Children.Add(updateNotes);
         updatePanel.Children.Add(autoCheckToggle);
+
+        // Branch seguida pelo atualizador: main = estável (última release), beta = manifesto da branch.
+        // Um único caminho de download para as duas: muda só a URL do manifesto; o pacote continua sendo
+        // um arquivo só, conferido por SHA-256 antes de instalar.
+        var branchCombo = new ComboBox { Header = "Branch de atualização", MinWidth = 240 };
+        foreach (var b in UpdateService.BranchesConhecidas) branchCombo.Items.Add(b);
+        var branchAtual = UpdateService.Branch();
+        branchCombo.SelectedItem = UpdateService.BranchesConhecidas.Contains(branchAtual) ? branchAtual : UpdateService.DefaultBranch;
+        branchCombo.SelectionChanged += (_, _) =>
+        {
+            var escolhida = branchCombo.SelectedItem as string ?? UpdateService.DefaultBranch;
+            if (string.Equals(escolhida, App.Settings.UpdateBranch, StringComparison.OrdinalIgnoreCase)) return;
+            App.Settings.UpdateBranch = escolhida;
+            SettingsService.Save();
+            UpdateService.LastCheck = null;   // a próxima verificação é de outro canal
+            AppPaths.Log("atualização: branch = " + escolhida);
+            DispatcherQueue.TryEnqueue(RenderSelectedPage);   // atualiza o texto dos canais
+        };
+        updatePanel.Children.Add(branchCombo);
+        AddExtra(updatePanel, "main acompanha a versão estável publicada; beta acompanha o latest.json da branch beta (testes). O download é o mesmo nos dois: um arquivo, conferido por SHA-256 antes de instalar.");
+
         updatePanel.Children.Add(Muted("Canais: " +
             string.Join(" → ", UpdateService.Channels().Select(c => c.Name)) +
             " (o primeiro que responder vale). Configuráveis em config.local.json: " +

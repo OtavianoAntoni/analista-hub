@@ -122,7 +122,13 @@ public static class ToolSigning
             .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? "Restricted";
 
         var deGpo = !string.IsNullOrWhiteSpace(maquinaGpo) || !string.IsNullOrWhiteSpace(usuarioGpo);
-        var bloqueia = efetiva.Equals("Restricted", StringComparison.OrdinalIgnoreCase);
+
+        // PKG-003/T1.9: Restricted LOCAL — ou ausente, que é o padrão do Windows client — é sobreponível
+        // por "-ExecutionPolicy Bypass", que o ToolRunner já passa em toda execução. Só a política vinda
+        // de GPO (MachinePolicy/UserPolicy) é inviolável. Antes desta correção o padrão do Windows era
+        // tratado como bloqueio: o app deixava de assinar e mandava o analista ao TI sem necessidade
+        // (e uma VM zerada, critério de aceite do PKG-003, nunca passava no gate).
+        var bloqueia = deGpo && efetiva.Equals("Restricted", StringComparison.OrdinalIgnoreCase);
         return (efetiva, deGpo, bloqueia);
     }
 

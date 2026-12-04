@@ -30,6 +30,7 @@ public sealed class ToolCatalog
     {
         var catalog = new ToolCatalog();
         var byId = new Dictionary<string, ToolManifest>(StringComparer.OrdinalIgnoreCase);
+        var embutidos = new Dictionary<string, ToolManifest>(StringComparer.OrdinalIgnoreCase);
 
         // 1º a embutida, 2º a do usuário (sobrescreve)
         foreach (var (dir, fromUser) in new[]
@@ -43,10 +44,38 @@ public sealed class ToolCatalog
             {
                 var tool = Parse(file, fromUser);
                 if (tool is null) continue;
-                if (!string.IsNullOrWhiteSpace(tool.Id) && byId.TryGetValue(tool.Id, out var existing) && !fromUser)
-                    continue; // já veio de pasta mais prioritária
-                if (!string.IsNullOrWhiteSpace(tool.Id)) byId[tool.Id] = tool;
-                else catalog.Tools.Add(tool);
+                if (string.IsNullOrWhiteSpace(tool.Id))
+                {
+                    catalog.Tools.Add(tool);
+                    continue;
+                }
+
+                if (!fromUser)
+                {
+                    if (byId.ContainsKey(tool.Id)) continue; // já veio de pasta mais prioritária
+                    byId[tool.Id] = tool;
+                    embutidos[tool.Id] = tool;
+                    continue;
+                }
+
+                // PKG-003: manifesto da pasta do usuário quebrado (tipicamente sem o script ao lado)
+                // não pode derrubar a ferramenta que a instalação entregou íntegra. Fica o embutido,
+                // com aviso explícito do que aconteceu e de onde veio.
+                if (tool.IsBroken && embutidos.TryGetValue(tool.Id, out var embutido) && !embutido.IsBroken)
+                {
+                    // só o primeiro motivo, sem a dica de "o que fazer": aqui a ferramenta funciona
+                    var motivo = tool.LoadError ?? "";
+                    var corte = motivo.IndexOf(" — ", StringComparison.Ordinal);
+                    if (corte > 0) motivo = motivo[..corte];
+
+                    embutido.LoadWarning =
+                        $"ignorei o manifesto da pasta do usuário ({tool.SourcePath}): {motivo}. " +
+                        $"Usei o manifesto instalado ({embutido.SourcePath}).";
+                    byId[tool.Id] = embutido;
+                    continue;
+                }
+
+                byId[tool.Id] = tool;
             }
         }
 
@@ -138,7 +167,7 @@ public sealed class ToolCatalog
                 // programa não é publicado — e o motivo aparece na tela, não um "não encontrado" seco.
                 var localProblem = ScriptLocationProblem(tool);
                 if (localProblem is not null) problems.Add(localProblem);
-                else if (!tool.ScriptExists && !IgnoreMissingScripts) problems.Add($"script não encontrado: {tool.ExpandedScript}");
+                else if (!tool.ScriptExists && !IgnoreMissingScripts) problems.Add($"script não encontrado: {tool.ExpandedScript}{DicaScriptAusente()}");
             }
 
             if (problems.Count > 0) tool.LoadError = string.Join("; ", problems);
@@ -161,11 +190,36 @@ public sealed class ToolCatalog
 
         var scriptDir = Path.GetDirectoryName(tool.ExpandedScript);
         var manifestDir = Path.GetDirectoryName(tool.SourcePath);
+
+        // PKG-003: comparar caminho NORMALIZADO. AppContext.BaseDirectory pode vir na forma 8.3
+        // (C:\Users\ANTONI~1.NET\...) enquanto Path.GetFullPath do script devolve a forma longa — a
+        // comparação textual reprovava ferramenta que estava no lugar certo. Apareceu no teste do
+        // instalador em %TEMP%; GetFullPath nos dois lados resolve sem tocar em disco.
+        if (!string.IsNullOrWhiteSpace(scriptDir)) scriptDir = Path.GetFullPath(scriptDir);
+        if (!string.IsNullOrWhiteSpace(manifestDir)) manifestDir = Path.GetFullPath(manifestDir);
+
         if (!string.IsNullOrWhiteSpace(scriptDir) && !string.IsNullOrWhiteSpace(manifestDir) &&
             !string.Equals(scriptDir, manifestDir, StringComparison.OrdinalIgnoreCase))
             return "script fora da pasta da ferramenta: " + tool.ExpandedScript;
 
         return null;
+    }
+
+    /// <summary>
+    /// PKG-003 / T1.10: "script não encontrado" seco manda o analista procurar um arquivo que ele não
+    /// vai achar sozinho. A mensagem já diz o que fazer e separa os dois casos:
+    ///   • GPO proíbe scripts PowerShell → reinstalar e assinar não resolvem, é o TI;
+    ///   • sem bloqueio de GPO → a instalação não trouxe o arquivo ou um agente de endpoint o removeu.
+    /// </summary>
+    internal static string DicaScriptAusente()
+    {
+        var (nome, deGpo, bloqueia) = ToolSigning.Politica();
+        if (bloqueia)
+            return $" — esta máquina bloqueia scripts PowerShell (política {nome}{(deGpo ? " por GPO" : "")}): " +
+                   "reinstalar não resolve, peça liberação ao TI";
+
+        return " — o arquivo não está nesta pasta: a instalação não o trouxe ou um antivírus/política " +
+               "de endpoint o removeu. Rode \"AnalistaHub.exe --check-tools\" e envie a saída ao suporte";
     }
 
     private static ToolManifest Broken(string file, bool fromUser, string reason) => new()

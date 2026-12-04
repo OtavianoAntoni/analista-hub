@@ -180,6 +180,13 @@ public sealed class ToolManifest
     [JsonIgnore] public bool IsBroken => LoadError is not null;
 
     /// <summary>
+    /// Aviso não fatal do carregamento (PKG-003): o manifesto da pasta do usuário estava quebrado e o
+    /// instalado foi usado no lugar. Aparece no --check-tools e na tela — sem isso a substituição é
+    /// silenciosa e o usuário não entende por que a edição dele não valeu.
+    /// </summary>
+    [JsonIgnore] public string? LoadWarning { get; set; }
+
+    /// <summary>
     /// Caminho do script, resolvido nesta ordem:
     ///   1. variáveis de ambiente expandidas (%TEMP%, %APPDATA%…), quando o caminho é absoluto;
     ///   2. caminho relativo à pasta do próprio manifesto (regra do projeto: script mora em tools/).

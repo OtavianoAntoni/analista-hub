@@ -67,6 +67,18 @@ public partial class App : Application
 
         var cliArgs = Environment.GetCommandLineArgs().Skip(1).ToArray();
         if (cliArgs.Contains("--skip-scripts")) ToolCatalog.IgnoreMissingScripts = true;
+
+        // Verificação de UI (docs/MODO-DE-TESTE.md): --extras on|off fixa o estado de CFG-005 ANTES da
+        // janela ser montada — a página é construída na criação, então aplicar depois não teria efeito.
+        var extrasIndex = Array.IndexOf(cliArgs, "--extras");
+        if (extrasIndex >= 0 && extrasIndex + 1 < cliArgs.Length)
+        {
+            var ligado = (cliArgs[extrasIndex + 1] ?? "").Trim().ToLowerInvariant();
+            Settings.ShowExtras = ligado is "on" or "1" or "ligado" or "true" or "sim";
+            SettingsService.Save();
+            AppPaths.Log($"comentários extras: {(Settings.ShowExtras ? "ligado" : "desligado")} (--extras)");
+        }
+
         if (Cli.IsCliInvocation(cliArgs))
         {
             // modo diagnóstico: roda sem janela e sai
@@ -76,12 +88,16 @@ public partial class App : Application
         }
 
         // ---- instância única ----
-        _mutex = new Mutex(true, @"Local\AnalistaHub.SingleInstance", out var isFirst);
+        // Modo de teste (docs/MODO-DE-TESTE.md): nome próprio para mutex e sinal, senão a instância de
+        // teste só mandaria "mostre-se" para o HUB do analista e morreria.
+        var nomeMutex = @"Local\AnalistaHub.SingleInstance" + (AppPaths.ModoDeTeste ? ".Teste" : "");
+        var nomeSinal = @"Local\AnalistaHub.ShowSignal" + (AppPaths.ModoDeTeste ? ".Teste" : "");
+        _mutex = new Mutex(true, nomeMutex, out var isFirst);
         if (!isFirst)
         {
             try
             {
-                if (EventWaitHandle.TryOpenExisting(@"Local\AnalistaHub.ShowSignal", out var existing))
+                if (EventWaitHandle.TryOpenExisting(nomeSinal, out var existing))
                     existing.Set();
             }
             catch { }
@@ -89,7 +105,7 @@ public partial class App : Application
             return;
         }
 
-        try { _signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\AnalistaHub.ShowSignal"); }
+        try { _signal = new EventWaitHandle(false, EventResetMode.AutoReset, nomeSinal); }
         catch (Exception ex) { AppPaths.Log("sinal de instância: " + ex.Message); }
 
         Catalog = ToolCatalog.Load();
@@ -128,10 +144,34 @@ public partial class App : Application
         CreateKeeperWindow();
 
         MainWin = new MainWindow();
+
+        // Modo de teste: título próprio para a captura não se confundir com o HUB do analista (as duas
+        // janelas convivem na mesma sessão) e para quem olhar o Alt+Tab saber o que é.
+        if (AppPaths.ModoDeTeste) MainWin.Title = "Analista Hub (teste)";
+
         MainWin.Activate();
 
+        // Modo de teste (docs/MODO-DE-TESTE.md): a janela existe e renderiza (PrintWindow a captura),
+        // mas vai para fora da tela — quem está trabalhando na máquina não é interrompido.
+        if (AppPaths.ModoDeTeste)
+        {
+            MainWin.DispatcherQueue.TryEnqueue(() =>
+            {
+                try
+                {
+                    var testeHwnd = WinRT.Interop.WindowNative.GetWindowHandle(MainWin);
+                    var testeId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(testeHwnd);
+                    Microsoft.UI.Windowing.AppWindow.GetFromWindowId(testeId)
+                        .MoveAndResize(new Windows.Graphics.RectInt32(-32000, -32000, 1180, 760));
+                    AppPaths.Log("modo de teste: janela fora da tela (-32000,-32000) 1180x760");
+                }
+                catch (Exception ex) { AppPaths.Log("modo de teste: mover janela falhou: " + ex.Message); }
+            });
+        }
+
         // UPD-003: no 1º início após atualizar, "O que mudou" abre sozinho (texto resumido).
-        SchedulePublicWhatsNew();
+        // No modo de teste isso não roda: uma janela a mais atrapalharia a captura.
+        if (!AppPaths.ModoDeTeste) SchedulePublicWhatsNew();
 
         if (cliArgs.Contains("--preview-toast"))
         {
@@ -148,23 +188,34 @@ public partial class App : Application
         Hotkey = new HotkeyService(hwnd);
         Hotkey.Pressed += () => HudController.Toggle();
         Hotkey.ToolPressed += OnToolHotkey;
-        if (!Hotkey.Register(Settings.Hotkey, out var hotkeyError))
+
+        if (AppPaths.ModoDeTeste)
         {
-            AppPaths.Log(hotkeyError);
-            MainWin.SetHotkeyWarning(hotkeyError);
+            // Modo de teste: não disputa Ctrl+Alt+Space com o HUB do analista e não cria ícone na
+            // bandeja (o registro falharia e sujaria o log com um erro que não é erro de teste).
+            AppPaths.Log("modo de teste: atalho global, atalhos por ferramenta e bandeja desligados");
+        }
+        else
+        {
+            if (!Hotkey.Register(Settings.Hotkey, out var hotkeyError))
+            {
+                AppPaths.Log(hotkeyError);
+                MainWin.SetHotkeyWarning(hotkeyError);
+            }
+
+            // atalhos por ferramenta: cada um independente; recusa entra em HotkeyProblems
+            ApplyToolHotkeys();
+
+            // CFG-004: o clique esquerdo (e o duplo, que chega como dois UP — a janela "STATIC" não tem
+            // CS_DBLCLKS) segue a preferência. A ação é IDEMPOTENTE: abrir a busca não alterna, senão o
+            // duplo clique fecharia o que acabou de abrir.
+            Tray = new TrayIcon(TooltipBandeja());
+            Tray.LeftClick += OnTrayLeftClick;
+            Tray.RightClick += () => ShowMainWindow();
+            Tray.MenuProvider = BuildTrayMenu;
         }
 
-        // atalhos por ferramenta: cada um independente; recusa entra em HotkeyProblems
-        ApplyToolHotkeys();
-
-        // CFG-004: o clique esquerdo (e o duplo, que chega como dois UP — a janela "STATIC" não tem
-        // CS_DBLCLKS) segue a preferência. A ação é IDEMPOTENTE: abrir a busca não alterna, senão o
-        // duplo clique fecharia o que acabou de abrir.
-        Tray = new TrayIcon(TooltipBandeja());
-        Tray.LeftClick += OnTrayLeftClick;
-        Tray.RightClick += () => ShowMainWindow();
-        Tray.MenuProvider = BuildTrayMenu;
-
+        // Verificação de UI (docs/MODO-DE-TESTE.md): --extras já foi aplicado antes de montar a janela.
         var pageIndex = Array.IndexOf(cliArgs, "--page");
         if (pageIndex >= 0 && pageIndex + 1 < cliArgs.Length)
             MainWin.NavigateTo(cliArgs[pageIndex + 1]);
