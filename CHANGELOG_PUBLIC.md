@@ -3,6 +3,24 @@
 > Resumo para quem usa o app. Uma seção por versão, no máximo ~10 itens, agrupados por tema.
 > Sem ID interno, sem nome de arquivo, sem detalhe técnico — o texto detalhado fica no `PATCHLOG.md`.
 
+## 2.4.2 — 04/12/2026
+
+**Novidades**
+
+- A escolha do canal de atualização (estável ou beta) agora vale na hora e continua valendo depois de
+  fechar e abrir o app.
+- Em Configurações → Atualizações aparece qual canal está em uso.
+
+**Correções**
+
+- Trocar o canal podia continuar consultando o canal anterior — o app ficava preso no canal de antes,
+  mesmo reiniciando. Corrigido: a escolha da tela é a que vale.
+- Quando o canal escolhido ainda não tem versão publicada, o aviso agora mostra o endereço consultado e
+  explica o que falta, em vez de só dizer "não foi possível".
+- Voltar do canal beta para o estável não instala uma versão mais antiga sem você confirmar.
+- Ao trocar de canal, o pacote já baixado do canal anterior é descartado — não dá para instalar um
+  arquivo que veio do outro canal.
+
 ## 2.4.1 — 03/12/2026
 
 **Novidades**

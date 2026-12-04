@@ -3,6 +3,60 @@
 > Formato: o resumo conta o que mudou para quem usa; o detalhamento fica separado por
 > **Adicionados**, **Corrigido** e **Removidos**. Cada item diz como foi verificado.
 
+## 2.4.2 — 04/12/2026
+
+**Resumo.** Correção do canal de atualização (UPD-004 / UPD-005): a troca de canal `main` ↔ `beta` não
+tinha efeito porque o **arquivo de configuração local vinha antes da escolha da tela** — e o
+`config.example.json` versionado já traz `updater.branch: main`. Quem copiou o modelo ficava preso em
+`main`, em runtime e depois de reiniciar. Agora a escolha da tela é a fonte, o canal é gravado nos dois
+arquivos (verificável em `config.local.json`), a consulta registra canal, origem e URL completa, e o
+rebaixamento deixou de ser silencioso.
+
+### Corrigido
+
+- **UPD-004 — troca de canal sem efeito.** `UpdateService.EffectiveBranch()` resolve na ordem
+  `settings.json` → `updater.channel` → `updater.branch` (chave antiga) → `main`; antes era o inverso.
+  Trocar o canal grava `settings.json.UpdateBranch` **e** `config.local.json.updater.channel` no mesmo
+  gesto. Verificado por `--set-channel beta` + `--update-channels` em processo novo (canal continua
+  `beta`) e pelo caso "config.local com `updater.branch: main`" na suíte
+  `build/test-canal-update.py` (a escolha da tela sobrevive).
+- **UPD-005 — 404 no canal `beta`.** Diagnóstico ficou explícito: o log e a mensagem trazem a URL
+  completa de cada tentativa e o motivo separado — *manifesto ausente (404)* × *canal válido sem versão
+  mais nova* × *pré-release no canal errado*. A URL montada estava correta nos dois provedores;
+  confirmado que `raw/beta/latest.json` responde 404 no GitHub **e** no GitLab porque **não há beta
+  publicado** (nenhuma release beta, `latest.json` só na branch `main`). Passo de publicação em
+  `docs/ATUALIZADOR.md` §5.
+- **UPD-002 — canal propaga para GitLab.** A URL do fallback passou a receber o canal por parâmetro
+  (antes dependia de estado global) e o teste prova `/raw/beta/` e `/-/raw/beta/` na mesma rodada, com
+  resolução pelo GitLab quando o GitHub 404a.
+- **Pré-release aceita no canal certo.** O sufixo era descartado na normalização, então
+  `2.5.0-beta.1` virava `2.5.0` e podia ser oferecida como versão final; agora ordena por SemVer
+  (`2.5.0-beta.1 < 2.5.0`), é oferecida no `beta` e recusada no `main` com motivo próprio.
+- **Rebaixamento bloqueado (beta → main).** Canal com versão anterior à instalada não baixa sozinho:
+  `UpdateStage.Downgrade` na tela + confirmação explícita. Verificado contra o provedor real
+  (instalada 2.4.2 × publicada 2.4.1 → `rebaixamento: true`, `atualizacao: false`).
+- **Troca de canal sem resíduo.** `UpdateService.ResetChannelState()` descarta o pacote baixado do canal
+  anterior, `PendingUpdateVersion`, `NotifiedUpdateVersion` e o resultado em cache.
+- **CFG-006 revalidado.** O texto dos canais continua dizendo o comportamento real (GitHub primário,
+  GitLab como fallback) e agora lista também `updater.channel`.
+
+### Adicionados
+
+- **`--set-channel <canal>`** — mesma decisão da tela, sem UI (grava os dois arquivos e limpa o estado).
+- **`--update-channels`** passou a mostrar canal efetivo, origem do valor, escolha da tela e provedor de
+  cada URL; `--check-update` mostra `canal_selecionado`, `canal_origem` e `rebaixamento`.
+- **`docs/ATUALIZADOR.md`** — precedência, URLs por provedor, leitura das mensagens de erro, como
+  publicar no canal e como rodar a suíte.
+- **`build/test-canal-update.py`** — 20 checagens em servidor HTTP local com dados de teste: troca
+  persistida, sobrevivência a processo novo, chave legada, paths dos dois provedores, fallback,
+  pré-release, rebaixamento, 404 com URL, download com SHA-256 e limpeza na troca. Todas verdes.
+
+### Documentação
+
+- `config.example.json`: `updater.channel` (novo), `updater.github-repo` / `updater.gitlab-repo`
+  documentados; `updater.branch` sai do modelo (segue aceito pelas instalações antigas).
+- `SPEC.md` §7.2.1: seção "Canal por branch" com tabela de URLs, precedência e regras.
+
 ## 2.4.1 — 03/12/2026
 
 **Resumo.** Quatro frentes: (1) **ferramenta quebrada por script ausente** deixou de passar batido — o

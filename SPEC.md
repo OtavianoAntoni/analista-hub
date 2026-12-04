@@ -466,6 +466,49 @@ Comparação de versão é numérica (`0.2.10 > 0.2.9`); tag com `v` e sufixo (`
 **Só há atualização com pacote e SHA-256 no manifesto.** Manifesto sem hash é recusado (não existe
 "baixar sem conferir").
 
+#### Canal por branch (`main` / `beta`) — UPD-004 / UPD-005
+
+O canal é escolhido em Configurações → Atualizações e vale para **os dois provedores** (UPD-002):
+
+| canal | GitHub | GitLab |
+|---|---|---|
+| `main` | `…/releases/latest/download/latest.json` | `…/-/releases/permalink/latest/downloads/latest.json` |
+| outra branch | `…/raw/<branch>/latest.json` | `…/-/raw/<branch>/latest.json` |
+
+**Precedência** (a escolha da tela vale sempre):
+
+1. `UpdateBranch` em `settings.json` — o que a tela gravou;
+2. `updater.channel` em `config.local.json` — espelho da mesma escolha, e padrão da máquina quando o
+   app nunca escolheu;
+3. `updater.branch` em `config.local.json` — chave antiga (até a 2.4.1), lida só se as duas acima
+   estiverem vazias;
+4. `main`.
+
+Antes da 2.4.2 a ordem era a inversa (arquivo primeiro): como o `config.example.json` versionado traz
+`"updater.branch": "main"`, quem copiou o modelo trocava o canal na tela e o app continuava consultando
+`main`, inclusive depois de reiniciar.
+
+Regras do canal:
+
+- **Pré-release só vale no canal que a publica.** No `main`, manifesto com `-beta`/`-rc` é recusado
+  (senão esconderia a estável); em `beta` é oferecido normalmente.
+- **Sem rebaixamento silencioso.** Se o canal publica versão anterior à instalada, nada é baixado: a
+  tela mostra a versão e só instala depois de confirmação explícita.
+- **Troca de canal não deixa resíduo:** pacote baixado, `PendingUpdateVersion`, `NotifiedUpdateVersion`
+  e o resultado em cache são descartados no mesmo gesto.
+- `UpdateFeedUrl` em `settings.json` (endereço fixo, legado) desliga a consulta por canal; o log avisa.
+
+Diagnóstico sem abrir a tela:
+
+```
+AnalistaHub.exe --update-channels        canal efetivo, origem e URL de cada provedor
+AnalistaHub.exe --set-channel beta       troca o canal (grava settings.json + config.local.json)
+AnalistaHub.exe --check-update           consulta e mostra canal, URL, versão e rebaixamento
+```
+
+O `hub.log` registra, em cada verificação, o canal escolhido, a origem do valor e a URL completa de
+cada provedor — inclusive a que deu 404.
+
 ### 7.2.2 Cadência
 
 - Uma verificação automática por dia, no máximo: `settings.json.LastUpdateCheckUtc` guarda a última;

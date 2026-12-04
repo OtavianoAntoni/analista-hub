@@ -83,11 +83,12 @@ public sealed class AppSettings
     /// <summary>Canal alternativo; vazio = releases do repositório oficial.</summary>
     public string UpdateFeedUrl { get; set; } = "";
     /// <summary>
-    /// Branch seguida pelo atualizador: <c>main</c> = versão estável (manifesto da última release),
-    /// qualquer outra (ex.: <c>beta</c>) = manifesto <c>latest.json</c> publicado naquela branch.
-    /// Sobrescrevível por <c>updater.branch</c> no config.local.json.
+    /// Canal seguido pelo atualizador, escolhido em Configurações → Atualizações (UPD-004):
+    /// <c>main</c> = versão estável (manifesto da última release), qualquer outra (ex.: <c>beta</c>) =
+    /// manifesto <c>latest.json</c> publicado naquela branch. Vazio = nunca escolhido, e aí vale
+    /// <c>updater.channel</c> / <c>updater.branch</c> do <c>config.local.json</c>; sem nada, <c>main</c>.
     /// </summary>
-    public string UpdateBranch { get; set; } = "main";
+    public string UpdateBranch { get; set; } = "";
     /// <summary>Versão já avisada por aviso flutuante — evita repetir o mesmo aviso todo dia.</summary>
     public string NotifiedUpdateVersion { get; set; } = "";
     /// <summary>Versão baixada e extraída, esperando reinício para trocar a pasta.</summary>

@@ -14,6 +14,10 @@ public enum UpdateStage
     Installing,
     /// <summary>Nenhuma versão nova: o botão volta a "Buscar atualizações".</summary>
     UpToDate,
+    /// <summary>
+    /// O canal publica uma versão ANTERIOR à instalada (UPD-004): nada é baixado sem confirmação.
+    /// </summary>
+    Downgrade,
     Failed
 }
 
@@ -23,6 +27,8 @@ public sealed record UpdateState(UpdateStage Stage, string Message, double Fract
 {
     public bool Busy => Stage is UpdateStage.Checking or UpdateStage.Downloading or UpdateStage.Installing;
     public bool CanInstall => Stage == UpdateStage.Ready;
+    /// <summary>O botão precisa pedir confirmação explícita antes de rebaixar.</summary>
+    public bool NeedsDowngradeConfirmation => Stage == UpdateStage.Downgrade;
 }
 
 /// <summary>
@@ -54,7 +60,7 @@ public static class UpdateFlow
     /// Verifica os canais e, se houver versão nova, baixa e confere sozinho. Falha em qualquer etapa
     /// termina em <see cref="UpdateStage.Failed"/> com mensagem pronta para a tela + retry.
     /// </summary>
-    public static async Task<UpdateState> StartAsync()
+    public static async Task<UpdateState> StartAsync(bool allowDowngrade = false)
     {
         lock (Gate)
         {
@@ -78,7 +84,17 @@ public static class UpdateFlow
                 return Current;
             }
 
-            if (!check.HasUpdate)
+            // UPD-004: canal com versão anterior não baixa nada sozinho — só depois da confirmação.
+            if (check.Downgrade && !allowDowngrade)
+            {
+                Set(new UpdateState(UpdateStage.Downgrade,
+                    check.Message ?? $"O canal {check.Channel} tem a versão {check.LatestVersion}, " +
+                                     $"anterior à instalada ({check.CurrentVersion}).",
+                    Version: check.LatestVersion, Channel: check.Channel));
+                return Current;
+            }
+
+            if (!check.HasUpdate && !check.Downgrade)
             {
                 Set(new UpdateState(UpdateStage.UpToDate,
                     check.Message ?? $"Você está na versão mais recente ({check.CurrentVersion}).",

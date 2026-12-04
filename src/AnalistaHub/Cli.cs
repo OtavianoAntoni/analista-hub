@@ -28,7 +28,7 @@ public static class Cli
             or "--set-cred" or "--clear-cred" or "--set-trigger" or "--validate-cred" or "--check-tools"
             or "--try-hotkey" or "--whatsnew" or "--hotkeys" or "--ping" or "--ping-sim"
             or "--check-update" or "--download-update" or "--apply-update"
-            or "--update-channels"
+            or "--update-channels" or "--set-channel"
             or "--set-rede-path" or "--sign-tools" or "--validate-rede" or "--import-rede" or "--search-sse";
 
     public static int Run(string[] args, ToolCatalog catalog)
@@ -67,6 +67,8 @@ public static class Cli
                 output.AppendLine("  AnalistaHub.exe --whatsnew         mostra o que mudou na versão instalada (PATCHLOG)");
                 output.AppendLine("  AnalistaHub.exe --check-update      consulta o canal de atualização e imprime o resultado");
                 output.AppendLine("  AnalistaHub.exe --download-update   baixa e prepara a atualização (não aplica)");
+                output.AppendLine("  AnalistaHub.exe --update-channels   mostra o canal efetivo, a origem e a URL de cada provedor");
+                output.AppendLine("  AnalistaHub.exe --set-channel <canal>   troca o canal (main/beta) gravando settings.json e config.local.json");
                 output.AppendLine("  AnalistaHub.exe --apply-update      aplica a atualização preparada e reabre o app");
                 break;
 
@@ -652,12 +654,14 @@ public static class Cli
                 SettingsService.Current.LastUpdateCheckUtc = result.CheckedAtUtc.ToString("o");
                 SettingsService.Save();
 
+                var canalEscolhido = UpdateService.EffectiveBranch();
                 output.AppendLine(Json(new
                 {
                     ok = result.Ok,
                     instalada = result.CurrentVersion,
                     ultima = result.LatestVersion,
                     atualizacao = result.HasUpdate,
+                    rebaixamento = result.Downgrade,
                     sha256 = result.Asset?.Sha256,
                     url = result.Asset?.Url,
                     tamanho = result.Asset?.Size,
@@ -665,6 +669,8 @@ public static class Cli
                     mensagem = UpdateService.Describe(result),
                     canal = result.Channel ?? UpdateService.FeedUrl,
                     canal_manifesto = result.ChannelFeed,
+                    canal_selecionado = canalEscolhido.Name,
+                    canal_origem = canalEscolhido.Source,
                     erro = result.Error
                 }, true));
                 Write(output.ToString());
@@ -673,10 +679,40 @@ public static class Cli
 
             case "--update-channels":
             {
-                // UPD-002: mostra a cadeia efetiva (primário + fallback) sem tocar na rede.
-                output.AppendLine(Json(UpdateService.Channels()
-                    .Select(c => new { canal = c.Name, manifesto = c.FeedUrl })
-                    .ToList(), true));
+                // UPD-002/UPD-004: canal efetivo, de onde ele veio e a URL de cada provedor — sem rede.
+                var canal = UpdateService.EffectiveBranch();
+                output.AppendLine(Json(new
+                {
+                    canal = canal.Name,
+                    origem = canal.Source,
+                    valor_recusado = canal.Recusado,
+                    escolha_na_tela = SettingsService.Current.UpdateBranch,
+                    config_local = LocalConfig.FilePath,
+                    canais = UpdateService.Channels()
+                        .Select(c => new { canal = c.Name, provedor = c.Provider, manifesto = c.FeedUrl })
+                        .ToList()
+                }, true));
+                Write(output.ToString());
+                return 0;
+            }
+
+            case "--set-channel":
+            {
+                // Mesma decisão da tela, sem interface: grava settings.json + config.local.json (UPD-004).
+                var pedido = args.Length > 1 ? args[1] : "";
+                if (!UpdateService.TrySetChannel(pedido, out var canal, out var erro)) return Fail(output, erro);
+
+                var efetivo = UpdateService.EffectiveBranch();
+                output.AppendLine(Json(new
+                {
+                    ok = true,
+                    canal,
+                    origem = efetivo.Source,
+                    pendente_descartado = SettingsService.Current.PendingUpdateVersion.Length == 0,
+                    canais = UpdateService.Channels()
+                        .Select(c => new { canal = c.Name, provedor = c.Provider, manifesto = c.FeedUrl })
+                        .ToList()
+                }, true));
                 Write(output.ToString());
                 return 0;
             }
