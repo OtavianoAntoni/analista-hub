@@ -3,6 +3,78 @@
 > Formato: o resumo conta o que mudou para quem usa; o detalhamento fica separado por
 > **Adicionados**, **Corrigido** e **Removidos**. Cada item diz como foi verificado.
 
+## 2.4.1 — 03/12/2026
+
+**Resumo.** Quatro frentes: (1) **ferramenta quebrada por script ausente** deixou de passar batido — o
+pacote é conferido no CI e o instalador confere o disco depois de extrair; (2) o **instalador** ganhou
+a opção **"Iniciar com o Windows"**; (3) **"Comentários extras"**, um botão que esconde os textos de
+ajuda técnica de todas as telas; (4) **canal de atualização por branch (main/beta)**, com o manifesto
+publicado na branch pelo CI.
+
+### Adicionados
+
+- **Botão "Comentários extras" (CFG-005)** — `ShowExtras` no `settings.json`, desligado por padrão. Os
+  itens ocultos **não são criados** (nada de `Visibility`), então não aparecem para leitor de tela nem
+  param o Tab. Verificado com captura por HWND de cada página do catálogo, ligado e desligado.
+- **Canal de atualização por branch** — seletor em Configurações → Atualizações (`main` = última
+  release; `beta` = `latest.json` da branch), com `updater.branch` no `config.local.json` como
+  override. Um caminho de download só, `sha256` conferido como antes. Verificado por
+  `--update-channels` nas duas configurações.
+- **Publicação do manifesto na branch (CI)** — tag `v2.4.1` publica no canal `main`; tag
+  `v2.4.1-beta.N` publica no `beta` como **pré-release** (não vira `latest`) e grava o `latest.json`
+  na raiz da branch. Tag fora do padrão falha o job. Verificado com a lógica de tag rodada localmente
+  e a sequência `fetch`/`checkout -B`/`commit`/`push` num repositório descartável.
+- **Instalador: "Iniciar com o Windows"** — seção marcada por padrão; cria o atalho na pasta
+  Inicializar **só se ele ainda não existir** (reinstalação não religa quem desligou no app);
+  desinstalador remove nos dois contextos. Verificado com instalação silenciosa real (criado, mantido
+  com `sha256` igual, removido, restaurado).
+- **Gate do pacote (PKG-003)** — `build/check-package.ps1` abre o ZIP final e exige, para cada
+  manifesto, o script (ou a base) que ele declara; roda no `release.yml` antes do instalador.
+  Verificado verde no pacote 2.4.0 e vermelho num zip sabotado.
+- **Diagnóstico de campo** — `Diagnostico AnalistaHub.cmd` + `build/diagnostico-instalacao.ps1`
+  (coleta sem PII e sem admin) e `docs/troubleshooting.md`.
+- **Modo de teste** — `ANALISTAHUB_TESTE=1` roda ao lado do HUB do analista (dados, mutex, título e
+  janela próprios, sem atalho global nem bandeja) e `build/teste-ui.ps1` captura por `PrintWindow` sem
+  roubar foco. Regra 4 do `AGENTS.md`, receita em `docs/MODO-DE-TESTE.md`.
+
+### Corrigido
+
+- **PKG-003 — "Script da ferramenta não encontrado"** — a mensagem passou a dizer o **caminho
+  procurado**, a origem do manifesto e o que fazer, separando política de grupo (GPO) de
+  antivírus/política do endpoint; manifesto da pasta do usuário quebrado **não derruba** a ferramenta
+  (usa o instalado e avisa no `--check-tools` e na tela); `Restricted` local deixou de ser tratado como
+  bloqueio (só GPO bloqueia); a comparação de caminho é feita já normalizada (nome 8.3 × longo).
+  Verificado com `--check-tools` em três cenários e em instalação real.
+- **CFG-006 — texto dos Canais** — agora diz o comportamento real (UPD-002: GitHub primário, GitLab
+  como fallback em caso de falha) em vez de "o primeiro que vale".
+- **MKT-005 / CX-MKT-008** — o "Testar conexão" duplicado saiu: `probe: false` no manifesto desliga o
+  botão da seção; o do editor de host continua.
+- **CX-MKT-006 / CX-MKT-009** — `320 ms` (debounce da validação) e `45 min` (cache do JWT) viraram
+  `mkt-serial.auth-debounce-ms` e `mkt-serial.jwt-cache-min`; o texto mostra o valor configurado e o
+  debounce real usa a mesma chave.
+
+### Removidos
+
+- **Textos de "Dados e ferramentas"** — "Ferramentas do usuário: …", "Dados: …" e "Lista de NMs: …"
+  saíram de vez; ficaram os três botões.
+- **Sessão "Configurações e credenciais" do Consulta SSE** — ferramenta de base não tem credenciais
+  nem serviço; o bloco deixou de existir (antes só não aparecia por estar vazio).
+- **"Base de dados" do Consulta SSE** — arquivo, conteúdo, origem, rede interna, aviso, "Recarregar
+  dados" e o parágrafo da ANATEL viraram comentário extra; **"Importar sse-rede.local.json…" fica
+  sempre visível** porque é o único caminho pela UI para a lista de NMs.
+- **"Assinatura local"** — virou comentário extra (leva o botão "Reassinar ferramentas" junto; a
+  assinatura continua acontecendo sozinha no start).
+
+### Pendências herdadas
+
+- **UPD-001 / UPD-002 / UPD-003** conferidos: continuam fechados e o `CFG-006` alinhou o texto ao
+  UPD-002.
+- **IDEA-002** (IP interno em texto de UI): `grep 201.20.85.126` em código, config e docs = **0**; o
+  host do inventário vem de `${CFG:mkt-serial.host}`.
+- **PKG-002** (assinatura digital): não reaberto.
+- **SQ-004** reavaliado: a causa raiz não era o roteamento da busca rápida, e sim o **nome do arquivo
+  do script** — registrado na regra D1 de `docs/REGRAS-DE-FERRAMENTA.md`.
+
 ## 2.4.0 — 27/11/2026
 
 **Resumo.** Seis frentes: (1) o **atualizador passou a baixar e instalar dentro do app**, com um botão

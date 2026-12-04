@@ -2,9 +2,14 @@ name: release
 
 # Publica uma versão do Analista Hub no canal de atualização.
 #
-# O app consulta uma vez por dia:
-#   https://github.com/<owner>/<repo>/releases/latest/download/latest.json
-# então cada release precisa dos assets: latest.json + AnalistaHub-<versao>-win-x64.zip.
+# Dois canais, escolhidos pela TAG:
+#   v2.4.1              → canal main (estável): release normal, `latest.json` da última release
+#   v2.4.1-beta.1       → canal beta: release marcada como pré-release e `latest.json` publicado na
+#                         branch `beta` (é de lá que o app lê: /raw/beta/latest.json)
+#
+# Em ambos os casos o manifesto é gravado também na RAIZ da branch do canal, então a opção
+# "Branch de atualização" das Configurações funciona sem infraestrutura extra — e o pacote continua
+# sendo um arquivo só, conferido por SHA-256.
 #
 # Como disparar: empurre uma tag. `git tag v0.2.0 && git push origin v0.2.0`
 # (o workflow_dispatch serve para republicar uma versão já existente).
@@ -16,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Versão a publicar (ex.: 0.2.0) — precisa existir como tag v<versao>'
+        description: 'Versão a publicar (ex.: 0.2.0 ou 0.2.0-beta.1) — precisa existir como tag v<versao>'
         required: true
         type: string
 
@@ -35,22 +40,36 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Resolver versão e tag
+      - name: Resolver versão, tag e canal
         id: v
         shell: pwsh
         run: |
           $raw = if ('${{ github.event_name }}' -eq 'workflow_dispatch') { '${{ inputs.version }}' } else { '${{ github.ref_name }}' }
-          $version = $raw.Trim().TrimStart('v','V')
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "versao invalida: $raw" }
+          $tagSemV = $raw.Trim().TrimStart('v','V')
+
+          # só duas formas: estável (2.4.1) ou pré-release numerada (2.4.1-beta.1 / -rc.2).
+          # Qualquer outra coisa é erro de tag — e não pode cair no canal estável por acidente.
+          if ($tagSemV -notmatch '^\d+\.\d+\.\d+(-(beta|rc)\.\d+)?$') {
+            throw "tag invalida: $raw — use 2.4.1 ou 2.4.1-beta.1"
+          }
+
+          # canal vem da TAG (fonte única): sufixo -beta/-rc = beta, senão main
+          $canal = if ($tagSemV -match '-(beta|rc)\.') { 'beta' } else { 'main' }
+          $version = ($tagSemV -split '-')[0]
+
           "version=$version" >> $env:GITHUB_OUTPUT
-          "tag=v$version" >> $env:GITHUB_OUTPUT
-          Write-Host "versao=$version tag=v$version"
+          "tag=v$tagSemV" >> $env:GITHUB_OUTPUT
+          "channel=$canal" >> $env:GITHUB_OUTPUT
+          Write-Host "versao=$version tag=v$tagSemV canal=$canal"
 
       - name: Publicar e empacotar
         shell: pwsh
         # Os scripts das ferramentas vivem no repositório (tools/), então o gate do CI valida a
         # existência deles também — nada de -SkipScripts aqui.
-        run: ./build/package-release.ps1 -Version ${{ steps.v.outputs.version }}
+        # BaseUrl com a TAG (não só a versão): release de beta tem sufixo no nome da tag.
+        run: |
+          ./build/package-release.ps1 -Version ${{ steps.v.outputs.version }} `
+            -BaseUrl "https://github.com/${{ github.repository }}/releases/download/${{ steps.v.outputs.tag }}/"
 
       - name: Conferir o pacote (mesma checagem que o app faz)
         shell: pwsh
@@ -63,6 +82,15 @@ jobs:
           if ($hash -ne $asset.sha256) { throw "sha256 do manifesto nao confere" }
           if ((Get-Item $zip).Length -ne $asset.size) { throw "tamanho do manifesto nao confere" }
           Write-Host "ok: $($json.version) · $([math]::Round($asset.size/1MB,1)) MB · $hash"
+
+      # PKG-003: o gate de catálogo roda na PASTA publicada, antes de zipar — ele nunca vê o zip.
+      # Este passo abre o zip final e exige, para cada manifesto, o script que ele declara.
+      - name: Conferir o conteudo do zip (scripts das ferramentas)
+        shell: pwsh
+        run: |
+          $zip = (Get-Item dist/release/*.zip).FullName
+          ./build/check-package.ps1 -Zip $zip
+          if ($LASTEXITCODE -ne 0) { throw "pacote reprovado: falta script de ferramenta no zip (PKG-003)" }
 
       - name: Instalar NSIS
         shell: pwsh
@@ -88,11 +116,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = '${{ steps.v.outputs.tag }}'
+          $canal = '${{ steps.v.outputs.channel }}'
           gh release view $tag --repo '${{ github.repository }}' 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
             Write-Host "release $tag já existe — removendo para republicar"
             gh release delete $tag --repo '${{ github.repository }}' --yes
           }
+          # beta NÃO pode virar "latest": o canal main continua apontando para a última estável
+          $marcador = if ($canal -eq 'beta') { @('--prerelease') } else { @('--latest') }
           # o Setup viaja como asset SEPARADO: o updater nunca o baixa como payload
           gh release create $tag `
             (Get-Item dist/release/*.zip).FullName `
@@ -103,4 +134,35 @@ jobs:
             --repo '${{ github.repository }}' `
             --title "Analista Hub $tag" `
             --notes-file dist/release/notas.md `
-            --latest
+            @marcador
+
+      # Canal por branch: o app lê /raw/<branch>/latest.json (GitHub) e /-/raw/<branch>/latest.json
+      # (GitLab) — é o que a opção "Branch de atualização" usa. Um commit por release, só o manifesto:
+      # o pacote continua sendo o asset da release, um arquivo só, conferido por SHA-256.
+      - name: Publicar o manifesto na branch do canal
+        shell: pwsh
+        run: |
+          $canal = '${{ steps.v.outputs.channel }}'
+          $tag = '${{ steps.v.outputs.tag }}'
+          $version = '${{ steps.v.outputs.version }}'
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+          git fetch origin $canal --depth=1
+          if ($LASTEXITCODE -ne 0) { throw "branch '$canal' nao existe no remoto — crie a branch antes de publicar beta" }
+
+          git checkout -B $canal "origin/$canal"
+          if ($LASTEXITCODE -ne 0) { throw "nao consegui trocar para a branch $canal" }
+
+          Copy-Item dist/release/latest.json ./latest.json -Force
+          git add latest.json
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) { Write-Host 'manifesto identico — nada a commitar'; exit 0 }
+
+          git commit -m "canal ${canal}: manifesto $version ($tag)"
+          if ($LASTEXITCODE -ne 0) { throw 'commit do manifesto falhou' }
+
+          git push origin $canal
+          if ($LASTEXITCODE -ne 0) { throw "push para '$canal' recusado — verifique protecao de branch" }
+          Write-Host "manifesto publicado na branch $canal (commit $(git rev-parse --short HEAD))"

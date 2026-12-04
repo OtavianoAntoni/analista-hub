@@ -388,6 +388,11 @@ public static class Cli
                 if (statusAssinatura is "invalida" or "politica_bloqueia" or "somente_leitura")
                     avisos.Add($"assinatura das ferramentas: {statusAssinatura} — {assinatura?.Motivo}");
 
+                // PKG-003: manifesto da pasta do usuário ignorado em favor do instalado (não é problema:
+                // a ferramenta funciona; é aviso do que foi substituído e por quê).
+                foreach (var t in catalog.Tools.Where(t => t.LoadWarning is not null))
+                    avisos.Add($"catálogo {t.Id}: {t.LoadWarning}");
+
                 output.AppendLine(Json(new
                 {
                     ok = problems.Count == 0,

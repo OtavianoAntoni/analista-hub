@@ -147,7 +147,7 @@ public sealed partial class VscLogWindow : Window
     public VscLogWindow()
     {
         InitializeComponent();
-        Title = AppPaths.IsTest ? "Analista Hub — VSC Log Monitor (teste)" : "Analista Hub — VSC Log Monitor";
+        Title = AppPaths.ModoDeTeste ? "Analista Hub — VSC Log Monitor (teste)" : "Analista Hub — VSC Log Monitor";
 
         // janela de tamanho fixo (mesmo motivo da janela principal: reflow caro e área nova branca)
         try
@@ -510,7 +510,7 @@ public sealed partial class VscLogWindow : Window
 
             // modo de teste: janela em (-32000,-32000) — PrintWindow captura mesmo fora da tela e
             // ninguém vê nada (skill desktop-ui-verification, "captura de janela fora da tela")
-            if (AppPaths.IsTest) { x = -32000; y = -32000; }
+            if (AppPaths.ModoDeTeste) { x = -32000; y = -32000; }
 
             // MoveAndResize conta a moldura/título; o painel precisa do CLIENTE com esse tamanho,
             // senão o rodapé nasce fora da área visível (medido: 700 pedidos → 661 de cliente).

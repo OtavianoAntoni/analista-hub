@@ -138,6 +138,22 @@ distintas na área de conteúdo é considerada **em branco** (falha).
 - Artefatos que o script cria ao lado de si (`*token*.json`, `*_cache.json`, `*.log`, `*.bak`) estão
   no `.gitignore` e **nunca** podem ser versionados — o `mkt_serial_token.json` é um JWT de sessão.
 
+### D1 — manifesto e script viajam juntos no pacote (PKG-003)
+
+O `script` declarado no manifesto tem de **existir dentro do ZIP publicado**, com o mesmo nome. O
+`.json` sozinho não faz a ferramenta funcionar: sem o `.ps1` ela aparece quebrada na máquina do
+analista — e reinstalar não resolve.
+
+- **Gate no CI:** `build/check-package.ps1` abre o zip final e exige, para cada `tools/*.json`, o
+  arquivo que ele declara (script, ou a base quando `kind: dataset`). Roda no `release.yml` **depois**
+  do empacotamento e **antes** de gerar o instalador.
+- **Gate no app:** `AnalistaHub.exe --check-tools` responde a mesma pergunta na máquina instalada, e o
+  instalador chama isso logo depois de extrair (conta `tools*.ps1` no destino e avisa se reprovar).
+- **Nunca renomeie o `.ps1` para "casar" com o id.** O nome faz parte da assinatura e da atualização;
+  quem manda é o campo `script` do manifesto.
+- Nome do arquivo pode divergir do id (`mkt-serial` × `mkt_serial.ps1`): a comparação de pasta
+  normaliza `_` e `-`, e caminho é comparado já normalizado (nome 8.3 × longo).
+
 ## R10 — Ícone de cada ferramenta
 
 Cada ferramenta tem ícone próprio, e trocá-lo não exige código:

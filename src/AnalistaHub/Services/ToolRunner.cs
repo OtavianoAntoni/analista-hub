@@ -73,7 +73,10 @@ public static class ToolRunner
             return new RunResult(false, "",
                 $"Script da ferramenta não encontrado:\n{tool.ExpandedScript}\n" +
                 $"Manifesto: {tool.SourcePath}\n" +
-                "Rode AnalistaHub.exe --check-tools e confira o nome do arquivo em tools/.",
+                $"Origem do manifesto: {(tool.FromUserFolder ? "pasta do usuário" : "instalação (pasta do aplicativo)")}\n" +
+                $"Pasta de ferramentas: {AppPaths.BuiltinToolsDir}\n" +
+                "Rode AnalistaHub.exe --check-tools e confira o nome do arquivo em tools/." +
+                ToolCatalog.DicaScriptAusente(),
                 "", "", -1, sw.Elapsed, false);
 
         // Configuração da máquina incompleta: recusar com a CAUSA é melhor do que rodar e devolver

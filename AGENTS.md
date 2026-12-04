@@ -34,6 +34,22 @@ Ler `docs/REGRAS-DE-FERRAMENTA.md` antes de criar ou alterar ferramenta. Gatilho
 credencial, bolinha de status e comportamento da janela principal estão definidos lá e são
 verificados pelo gate.
 
+## Regra número 4 — verificar a UI não pode interromper o dono
+
+O dono trabalha nesta mesma máquina. **Nunca** traga a janela do HUB para o primeiro plano, nunca
+mova o cursor nem envie teclado para capturar tela: isso atrapalha o trabalho dele e pode digitar na
+planilha dele.
+
+- Suba a instância de teste: `ANALISTAHUB_TESTE=1 AnalistaHub.exe --page <home|settings|<tool-id>>`.
+  Ela roda **ao lado** do HUB do dono, com dados em `%LOCALAPPDATA%\AnalistaHub-teste`, sem atalho
+  global, sem bandeja e com a janela fora da tela.
+- Capture por HWND (`PrintWindow`), nunca por screenshot de tela.
+- Para chegar a um estado, use/adicione **flag de estado** (`--page`, `--sse`…), não clique ou tecla
+  sintéticos.
+- Encerre a instância de teste ao terminar.
+
+Receita completa, armadilhas e o critério de "renderizou × tela branca": `docs/MODO-DE-TESTE.md`.
+
 ## Ambiente
 
 - Windows corporativo, **sem administrador**; tudo no perfil do usuário.

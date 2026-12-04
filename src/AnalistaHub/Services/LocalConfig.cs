@@ -132,6 +132,16 @@ public static class LocalConfig
         return Values.TryGetValue(chave, out var valor) ? valor : "";
     }
 
+    /// <summary>
+    /// Inteiro de uma chave, com padrão quando ausente ou inválido. Usado pelas chaves de ajuste fino
+    /// (`mkt-serial.jwt-cache-min`, `mkt-serial.auth-debounce-ms`): sem a chave, vale o padrão de antes.
+    /// </summary>
+    public static int Int(string chave, int padrao)
+    {
+        var bruto = Get(chave);
+        return int.TryParse(bruto, out var valor) ? valor : padrao;
+    }
+
     /// <summary>Recarrega do disco (usado depois de gravar o arquivo).</summary>
     public static void Invalidate()
     {

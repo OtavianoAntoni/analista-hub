@@ -357,6 +357,9 @@ public sealed partial class MainWindow : Window
         RenderSelectedPage();
     }
 
+    /// <summary>Rola o conteúdo da página (usado pelo modo de teste para capturar o que está abaixo da dobra).</summary>
+    public void ScrollTo(double offset) => ContentScroll.ChangeView(null, offset, null);
+
     /// <summary>Navega para uma página por identificador (usado por --page e pelo painel).</summary>
     public void NavigateTo(string page)
     {
@@ -625,6 +628,27 @@ public sealed partial class MainWindow : Window
         Foreground = new SolidColorBrush(UiKit.DimText)
     };
 
+    // ---- CFG-005: "comentários extras" ------------------------------------------------
+    // Regra do item: ocultar é NÃO CRIAR o elemento (o painel é montado em código), nunca
+    // Visibility/Opacity — assim o texto também sai da árvore de acessibilidade e do Tab.
+    // Quem alterna a preferência precisa REDESENHAR a página (RenderSelectedPage): o conteúdo já
+    // montado não muda sozinho.
+
+    /// <summary>Texto de comentário extra, ou <c>null</c> quando a preferência está desligada.</summary>
+    private static TextBlock? Extra(string text) => App.Settings.ShowExtras ? Muted(text) : null;
+
+    /// <summary>Acrescenta o comentário extra ao painel só quando a preferência está ligada.</summary>
+    private static void AddExtra(StackPanel panel, string text)
+    {
+        if (Extra(text) is { } bloco) panel.Children.Add(bloco);
+    }
+
+    /// <summary>Bloco inteiro que só existe como comentário extra (some inteiro com a preferência off).</summary>
+    private void AddExtraBlock(string heading, UIElement body)
+    {
+        if (App.Settings.ShowExtras) AddBlock(heading, body);
+    }
+
     private static StackPanel KeyValue(string key, string value)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
@@ -788,7 +812,9 @@ public sealed partial class MainWindow : Window
             titleRow.Children.Add(ToolIcons.Create(tool, 18, 14));
             titleRow.Children.Add(new TextBlock { Text = tool.Name, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             left.Children.Add(titleRow);
-            left.Children.Add(Muted(tool.IsBroken ? "Manifesto com problema: " + tool.LoadError : tool.Description));
+            left.Children.Add(Muted(tool.IsBroken
+                ? "Manifesto com problema: " + tool.LoadError
+                : tool.LoadWarning ?? tool.Description));
             row.Children.Add(left);
 
             var status = new TextBlock { Text = "○", FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
@@ -1019,6 +1045,10 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        // PKG-003: o manifesto do usuário foi ignorado a favor do instalado — sem esta linha o analista
+        // não entende por que a edição dele não valeu.
+        if (tool.LoadWarning is not null) AddBlock("Aviso do catálogo", Para(tool.LoadWarning));
+
         // 1 — para que serve
         AddBlock("Para que serve", Para(string.IsNullOrWhiteSpace(tool.LongDescription) ? tool.Description : tool.LongDescription));
 
@@ -1062,33 +1092,39 @@ public sealed partial class MainWindow : Window
         {
             var catalog = SseCatalog.Current;
             var data = new StackPanel { Spacing = 8 };
-            data.Children.Add(KeyValue("Arquivo", catalog.DataPath));
-            data.Children.Add(KeyValue("Conteúdo", catalog.Loaded
-                ? $"{catalog.Cities.Count} cidades · {catalog.TotalWithAccess} com NM/OLT/VPN · " +
-                  $"{catalog.TotalLines} linhas · base de {catalog.Generated}"
-                : catalog.Error ?? "base não carregada"));
-            if (catalog.Sources.Count > 0)
-                data.Children.Add(KeyValue("Origem", string.Join("   ·   ", catalog.Sources.Select(s => s.File))));
 
-            // NET-005: de onde veio a lista de NMs (share, variável, pasta do usuário) e o caminho
-            // efetivo. Quando a origem configurada falha, o aviso aparece AQUI — não só no log.
-            data.Children.Add(KeyValue("Rede interna", catalog.RedeResumo));
-            if (catalog.RedeAviso.Length > 0)
-                data.Children.Add(Muted(catalog.RedeAviso));
-
-            // recarrega sem fechar o app: o catálogo é singleton e a lista de NMs pode ter chegado
-            // ao share depois da abertura
-            var recarregar = new Button { Content = "Recarregar dados" };
-            recarregar.Click += (_, _) =>
+            // CX-SSE-001: a transparência da base é comentário extra. Com extras desligados fica só o
+            // botão de importar — é o único caminho pela UI para a lista de NMs, então nunca some.
+            if (App.Settings.ShowExtras)
             {
-                var novo = SseCatalog.Reload();
-                AppPaths.Log($"Recarregar dados: {novo.RedeResumo}");
-                RenderSelectedPage();
-                Views.ToastController.ShowMessage("Base recarregada",
-                    $"{novo.Cities.Count} cidades · {novo.TotalWithAccess} com NM",
-                    novo.RedeResumo);
-            };
-            data.Children.Add(recarregar);
+                data.Children.Add(KeyValue("Arquivo", catalog.DataPath));
+                data.Children.Add(KeyValue("Conteúdo", catalog.Loaded
+                    ? $"{catalog.Cities.Count} cidades · {catalog.TotalWithAccess} com NM/OLT/VPN · " +
+                      $"{catalog.TotalLines} linhas · base de {catalog.Generated}"
+                    : catalog.Error ?? "base não carregada"));
+                if (catalog.Sources.Count > 0)
+                    data.Children.Add(KeyValue("Origem", string.Join("   ·   ", catalog.Sources.Select(s => s.File))));
+
+                // NET-005: de onde veio a lista de NMs (share, variável, pasta do usuário) e o caminho
+                // efetivo. Quando a origem configurada falha, o aviso aparece AQUI — não só no log.
+                data.Children.Add(KeyValue("Rede interna", catalog.RedeResumo));
+                if (catalog.RedeAviso.Length > 0)
+                    data.Children.Add(Muted(catalog.RedeAviso));
+
+                // recarrega sem fechar o app: o catálogo é singleton e a lista de NMs pode ter chegado
+                // ao share depois da abertura
+                var recarregar = new Button { Content = "Recarregar dados" };
+                recarregar.Click += (_, _) =>
+                {
+                    var novo = SseCatalog.Reload();
+                    AppPaths.Log($"Recarregar dados: {novo.RedeResumo}");
+                    RenderSelectedPage();
+                    Views.ToastController.ShowMessage("Base recarregada",
+                        $"{novo.Cities.Count} cidades · {novo.TotalWithAccess} com NM",
+                        novo.RedeResumo);
+                };
+                data.Children.Add(recarregar);
+            }
 
             // SSE-002: importar a lista de NMs pela UI. Antes só dava para editar config.local.json ou
             // copiar o arquivo à mão — e a consulta ficava sem NM sem o usuário saber o motivo.
@@ -1137,9 +1173,10 @@ public sealed partial class MainWindow : Window
             };
             data.Children.Add(importar);
 
-            data.Children.Add(Muted("Nada é consultado na rede: os dados ficam neste arquivo (planilhas do SSE + " +
-                                    "cadastro de municípios da ANATEL). Para atualizar, rode build_merge.py e copie o " +
-                                    "JSON para a pasta de dados do Hub."));
+            // CX-SSE-001: o parágrafo que explica de onde vêm os dados também é comentário extra
+            AddExtra(data, "Nada é consultado na rede: os dados ficam neste arquivo (planilhas do SSE + " +
+                           "cadastro de municípios da ANATEL). Para atualizar, rode build_merge.py e copie o " +
+                           "JSON para a pasta de dados do Hub.");
             AddBlock("Base de dados", data);
 
             // mesmas opções do menu ⚙ do painel de consulta: uma preferência, dois lugares
@@ -1162,10 +1199,14 @@ public sealed partial class MainWindow : Window
         {
             foreach (var field in tool.Inputs)
             {
-                var line = string.IsNullOrWhiteSpace(field.Hint) ? "" : $"  ({field.Hint})";
                 var required = field.Required ? "obrigatório" : "opcional";
-                var clip = field.EmptyUsesClipboard ? " · vazio = clipboard" : "";
-                requirements.Children.Add(KeyValue($"Entrada: {field.Label}", $"{field.Type} · {required}{clip}{line}"));
+                // CX-MKT-003: "vazio = clipboard" e o detalhe (CIDR, formato) são comentário extra;
+                // tipo e obrigatoriedade ficam sempre visíveis.
+                var detalhe = App.Settings.ShowExtras
+                    ? (field.EmptyUsesClipboard ? " · vazio = clipboard" : "") +
+                      (string.IsNullOrWhiteSpace(field.Hint) ? "" : $" · {field.Hint}")
+                    : "";
+                requirements.Children.Add(KeyValue($"Entrada: {field.Label}", $"{field.Type} · {required}{detalhe}"));
             }
         }
 
@@ -1249,8 +1290,9 @@ public sealed partial class MainWindow : Window
 
             servidor.Children.Add(linhaHost);
             servidor.Children.Add(statusHost);
-            servidor.Children.Add(Muted("Fica em " + LocalConfig.FilePath + ". Testar conexão mede só o " +
-                "TCP: não consulta o inventário nem valida a senha."));
+            // CX-MKT-004: caminho do arquivo e o alcance do teste são comentário extra
+            AddExtra(servidor, "Fica em " + LocalConfig.FilePath + ". Testar conexão mede só o " +
+                "TCP: não consulta o inventário nem valida a senha.");
             requirements.Children.Add(servidor);
         }
 
@@ -1349,7 +1391,9 @@ public sealed partial class MainWindow : Window
                 if (suppress) return;              // regra 3.1: só por interação do usuário
                 debounce?.Stop();
                 debounce = DispatcherQueue.CreateTimer();
-                debounce.Interval = TimeSpan.FromMilliseconds(320);   // regra 3.2
+                // CX-MKT-006: o texto cita este número; ajustável por <tool>.auth-debounce-ms
+                debounce.Interval = TimeSpan.FromMilliseconds(
+                    Math.Clamp(LocalConfig.Int(tool.Id + ".auth-debounce-ms", 320), 50, 2000));   // regra 3.2
                 debounce.IsRepeating = false;
                 debounce.Tick += (_, _) => RunValidationAsync();
                 debounce.Start();
@@ -1434,9 +1478,18 @@ public sealed partial class MainWindow : Window
             credPanel.Children.Add(credActions);
             credPanel.Children.Add(credStatus);
 
-            credPanel.Children.Add(Muted(canValidate
-                ? "Guardadas com a criptografia do seu usuário do Windows (DPAPI). A senha é conferida no serviço 320 ms depois que você para de digitar."
-                : "Esta ferramenta ainda não declarou como validar credenciais — o HUB guarda, mas não confere."));
+            // CX-MKT-006: como as credenciais são guardadas é comentário extra — e o número citado é o
+            // mesmo que o debounce usa de verdade (`<tool>.auth-debounce-ms`).
+            if (canValidate)
+            {
+                var espera = Math.Clamp(LocalConfig.Int(tool.Id + ".auth-debounce-ms", 320), 50, 2000);
+                AddExtra(credPanel,
+                    $"Guardadas com a criptografia do seu usuário do Windows (DPAPI). A senha é conferida no serviço {espera} ms depois que você para de digitar.");
+            }
+            else
+            {
+                credPanel.Children.Add(Muted("Esta ferramenta ainda não declarou como validar credenciais — o HUB guarda, mas não confere."));
+            }
 
             var initial = Probes.CheckCredentials(tool);
             credStatus.Text = initial.Complete
@@ -1456,25 +1509,38 @@ public sealed partial class MainWindow : Window
         if (tool.Network is not null)
         {
             requirements.Children.Add(KeyValue("Serviço", $"{tool.Network.Label} — {tool.Network.Host}:{tool.Network.Port}"));
-            var probeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-            var probeButton = new Button { Content = "Testar conexão", FontSize = 12 };
-            var probeResult = Muted("não verificado");
-            probeButton.Click += async (_, _) =>
+
+            // CX-MKT-008 / MKT-005: o manifesto decide se a página mostra o teste de TCP. A ferramenta que
+            // já testa a conexão no próprio fluxo (editor de host) traz "probe": false e não ganha um
+            // segundo botão "Testar conexão" acima do texto de cache.
+            if (tool.Network.Probe)
             {
-                probeResult.Text = "testando…";
-                SetToolBusy(true, "testando conexão…");
-                var ok = await Probes.CheckTcpAsync(tool.Network!.Host, tool.Network.Port, 3000);
-                SetToolBusy(false);
-                probeResult.Text = ok
-                    ? $"respondeu ({DateTime.Now:HH:mm:ss})"
-                    : "sem resposta — verifique a VPN";
-            };
-            probeRow.Children.Add(probeButton);
-            probeRow.Children.Add(probeResult);
-            requirements.Children.Add(probeRow);
+                var probeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+                var probeButton = new Button { Content = "Testar conexão", FontSize = 12 };
+                var probeResult = Muted("não verificado");
+                probeButton.Click += async (_, _) =>
+                {
+                    probeResult.Text = "testando…";
+                    SetToolBusy(true, "testando conexão…");
+                    var ok = await Probes.CheckTcpAsync(tool.Network!.Host, tool.Network.Port, 3000);
+                    SetToolBusy(false);
+                    probeResult.Text = ok
+                        ? $"respondeu ({DateTime.Now:HH:mm:ss})"
+                        : "sem resposta — verifique a VPN";
+                };
+                probeRow.Children.Add(probeButton);
+                probeRow.Children.Add(probeResult);
+                requirements.Children.Add(probeRow);
+            }
         }
 
-        if (!string.IsNullOrWhiteSpace(tool.Notes)) requirements.Children.Add(Muted(tool.Notes));
+        // CX-MKT-009: o texto do cache JWT é comentário extra e cita o valor configurado
+        // (`<tool>.jwt-cache-min`, padrão 45 — o que o script já faz).
+        if (!string.IsNullOrWhiteSpace(tool.Notes))
+        {
+            var minutos = Math.Clamp(LocalConfig.Int(tool.Id + ".jwt-cache-min", 45), 1, 1440);
+            AddExtra(requirements, tool.Notes!.Replace("45 min", $"{minutos} min"));
+        }
         // CFG-001: ocultar da busca rápida (a ferramenta continua no menu lateral e na bandeja)
         var visibilityPanel = new StackPanel { Spacing = 8 };
         var hideToggle = new ToggleSwitch
@@ -1587,9 +1653,10 @@ public sealed partial class MainWindow : Window
             Children = { atalhoBtn, atalhoLimpar }
         });
         atalhoPanel.Children.Add(atalhoStatus);
-        atalhoPanel.Children.Add(Muted(
+        // CX-MKT-001
+        AddExtra(atalhoPanel,
             "Atalho de ativação desta ferramenta: dispara sem abrir a busca. O que acontece ao acionar está em " +
-            "«Comportamento do atalho», logo abaixo."));
+            "«Comportamento do atalho», logo abaixo.");
         AddBlock("Atalho de ativação", atalhoPanel);
         MostrarEstado();
 
@@ -1622,13 +1689,16 @@ public sealed partial class MainWindow : Window
                 comportamento.Children.Add(rb);
             }
 
-            comportamento.Children.Add(Muted(
+            // CX-MKT-002
+            AddExtra(comportamento,
                 "Em «Consultar direto», área de transferência vazia ou valor inválido cai para «Aguardar " +
-                "input», com um único aviso dizendo o motivo."));
+                "input», com um único aviso dizendo o motivo.");
             AddBlock("Comportamento do atalho", comportamento);
         }
 
-        AddBlock("Configurações e credenciais", requirements);
+        // CX-SSE-002: ferramenta de base (kind=dataset) não tem credenciais nem serviço — o bloco não
+        // existe para ela. Antes ele só não aparecia porque ficava vazio.
+        if (!tool.IsDataset) AddBlock("Configurações e credenciais", requirements);
 
         // 4 — apresentação do resultado
         var output = new StackPanel { Spacing = 10 };
@@ -1889,14 +1959,19 @@ public sealed partial class MainWindow : Window
             OnContent = "ligado",
             OffContent = "desligado"
         };
-        var startupStatus = Muted(StartupShortcut.Location);
+        var startupStatus = Muted("");
+        startupStatus.Visibility = Visibility.Collapsed;   // só aparece depois de mexer no toggle
         startupToggle.Toggled += (_, _) =>
         {
             var error = StartupShortcut.Set(startupToggle.IsOn);
+            startupStatus.Visibility = Visibility.Visible;
             startupStatus.Text = error ?? (startupToggle.IsOn ? "atalho criado na pasta Inicializar" : "atalho removido");
         };
         startupPanel.Children.Add(startupToggle);
         startupPanel.Children.Add(startupStatus);
+        // CX-GLB-001: o caminho do atalho é comentário extra (o texto vem de StartupShortcut.Location,
+        // que já é ".lnk" — o ".ink" era typo em documento, não no código).
+        AddExtra(startupPanel, StartupShortcut.Location);
         AddBlock("Inicialização", startupPanel);
 
         // aparência
@@ -1916,8 +1991,29 @@ public sealed partial class MainWindow : Window
             }
         };
         themePanel.Children.Add(themeCombo);
-        themePanel.Children.Add(Muted("O tema vale para todas as janelas do HUB (principal, busca rápida, aviso e consulta)."));
+        AddExtra(themePanel, "O tema vale para todas as janelas do HUB (principal, busca rápida, aviso e consulta).");
         AddBlock("Aparência", themePanel);
+
+        // CFG-005: o botão que decide se os textos de ajuda técnica aparecem. Alternar REDESENHA a
+        // página (os elementos são criados na montagem) — e o redesenho vai para a fila porque destruir
+        // o próprio ToggleSwitch dentro do evento dele é pedir encrenca.
+        var extrasPanel = new StackPanel { Spacing = 8 };
+        var extrasToggle = new ToggleSwitch
+        {
+            Header = "Comentários extras",
+            IsOn = App.Settings.ShowExtras,
+            OnContent = "ligado",
+            OffContent = "desligado"
+        };
+        extrasToggle.Toggled += (_, _) =>
+        {
+            App.Settings.ShowExtras = extrasToggle.IsOn;
+            SettingsService.Save();
+            DispatcherQueue.TryEnqueue(RenderSelectedPage);
+        };
+        extrasPanel.Children.Add(extrasToggle);
+        extrasPanel.Children.Add(Muted("Mostra os textos de ajuda técnica (caminhos de arquivo, detalhes de implementação e dicas). Desligado, a tela fica só com o que é preciso para operar as ferramentas."));
+        AddBlock("Comentários extras", extrasPanel);
 
         // dados e ferramentas
         var dataPanel = new StackPanel { Spacing = 8 };
@@ -1932,10 +2028,9 @@ public sealed partial class MainWindow : Window
         dataRow.Children.Add(openTools);
         dataRow.Children.Add(reload);
         dataPanel.Children.Add(dataRow);
-        dataPanel.Children.Add(Muted("Ferramentas do usuário: " + AppPaths.ToolsDir));
-        dataPanel.Children.Add(Muted("Dados: " + AppPaths.DataDir));
-        // SSE-002: o mesmo aviso da página da ferramenta, para a ausência da lista não passar batida.
-        dataPanel.Children.Add(Muted("Lista de NMs: " + SseCatalog.Current.RedeResumo));
+        // CX-GLB-003: os três textos desta seção saíram de vez (decisão do dono: "todos"). Ficam só os
+        // botões. O que saiu: "Ferramentas do usuário: <pasta>", "Dados: <pasta>" e
+        // "Lista de NMs: <resumo>".
         AddBlock("Dados e ferramentas", dataPanel);
 
         // histórico
@@ -2297,10 +2392,31 @@ public sealed partial class MainWindow : Window
         updatePanel.Children.Add(updateStatus);
         updatePanel.Children.Add(updateNotes);
         updatePanel.Children.Add(autoCheckToggle);
-        updatePanel.Children.Add(Muted("Canais: " +
-            string.Join(" → ", UpdateService.Channels().Select(c => c.Name)) +
-            " (o primeiro que responder vale). Configuráveis em config.local.json: " +
-            UpdateService.GitHubRepoKey + " / " + UpdateService.GitLabRepoKey + "."));
+
+        // Branch seguida pelo atualizador: main = estável (última release), beta = manifesto da branch.
+        // Um único caminho de download para as duas: muda só a URL do manifesto; o pacote continua sendo
+        // um arquivo só, conferido por SHA-256 antes de instalar.
+        var branchCombo = new ComboBox { Header = "Branch de atualização", MinWidth = 240 };
+        foreach (var b in UpdateService.BranchesConhecidas) branchCombo.Items.Add(b);
+        var branchAtual = UpdateService.Branch();
+        branchCombo.SelectedItem = UpdateService.BranchesConhecidas.Contains(branchAtual) ? branchAtual : UpdateService.DefaultBranch;
+        branchCombo.SelectionChanged += (_, _) =>
+        {
+            var escolhida = branchCombo.SelectedItem as string ?? UpdateService.DefaultBranch;
+            if (string.Equals(escolhida, App.Settings.UpdateBranch, StringComparison.OrdinalIgnoreCase)) return;
+            App.Settings.UpdateBranch = escolhida;
+            SettingsService.Save();
+            UpdateService.LastCheck = null;   // a próxima verificação é de outro canal
+            AppPaths.Log("atualização: branch = " + escolhida);
+            DispatcherQueue.TryEnqueue(RenderSelectedPage);   // atualiza o texto dos canais
+        };
+        updatePanel.Children.Add(branchCombo);
+        AddExtra(updatePanel, "main acompanha a versão estável publicada; beta acompanha o latest.json da branch beta (testes). O download é o mesmo nos dois: um arquivo, conferido por SHA-256 antes de instalar.");
+
+        // CX-GLB-004 / CFG-006: o texto diz o que acontece de verdade (UPD-002: GitHub primário, GitLab
+        // só como fallback) e é comentário extra.
+        var cadeia = string.Join(" → ", UpdateService.Channels().Select(c => c.Name));
+        AddExtra(updatePanel, $"Canais: {cadeia}. O GitHub é o primário; o GitLab só entra se o primário falhar. Configuráveis em config.local.json: {UpdateService.GitHubRepoKey} / {UpdateService.GitLabRepoKey}.");
         updatePanel.Children.Add(Muted("A troca de versão fecha o app, substitui a pasta do programa e abre de novo. Se a versão nova não abrir, a anterior volta sozinha."));
         AddBlock("Atualizações", updatePanel);
         RenderUpdate(UpdateFlow.SyncFromDisk());
@@ -2354,7 +2470,9 @@ public sealed partial class MainWindow : Window
         assinaturaPanel.Children.Add(assinaturaStatus);
         assinaturaPanel.Children.Add(assinaturaDetalhe);
         assinaturaPanel.Children.Add(reassinar);
-        AddBlock("Assinatura local", assinaturaPanel);
+        // CX-GLB-005: "Assinatura local" é detalhe de implementação — com extras desligados a seção não
+        // entra na página. (A assinatura continua acontecendo sozinha no start; o botão é conveniência.)
+        if (App.Settings.ShowExtras) AddBlock("Assinatura local", assinaturaPanel);
 
         // sobre
         var about = new StackPanel { Spacing = 6 };

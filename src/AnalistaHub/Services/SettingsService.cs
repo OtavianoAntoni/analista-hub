@@ -20,6 +20,12 @@ public sealed class AppSettings
     public string ToolsFolder { get; set; } = "";
     public int ToastSeconds { get; set; } = 12;
     public bool KeepHistory { get; set; } = true;
+    /// <summary>
+    /// CFG-005: mostra os "comentários extras" — textos de ajuda técnica (caminho de arquivo, detalhe de
+    /// implementação, dica de bastidor). Desligado é o padrão: a tela fica só com o que o analista
+    /// precisa para operar. O catálogo do que é ocultado está no patch request (CFG-005).
+    /// </summary>
+    public bool ShowExtras { get; set; }
     /// <summary>Modo de saída escolhido por ferramenta (id -> clipboard|type|notify).</summary>
     public Dictionary<string, string> OutputMode { get; set; } = new();
     public Dictionary<string, string> LastInput { get; set; } = new();
@@ -76,6 +82,12 @@ public sealed class AppSettings
     public string LastUpdateCheckUtc { get; set; } = "";
     /// <summary>Canal alternativo; vazio = releases do repositório oficial.</summary>
     public string UpdateFeedUrl { get; set; } = "";
+    /// <summary>
+    /// Branch seguida pelo atualizador: <c>main</c> = versão estável (manifesto da última release),
+    /// qualquer outra (ex.: <c>beta</c>) = manifesto <c>latest.json</c> publicado naquela branch.
+    /// Sobrescrevível por <c>updater.branch</c> no config.local.json.
+    /// </summary>
+    public string UpdateBranch { get; set; } = "main";
     /// <summary>Versão já avisada por aviso flutuante — evita repetir o mesmo aviso todo dia.</summary>
     public string NotifiedUpdateVersion { get; set; } = "";
     /// <summary>Versão baixada e extraída, esperando reinício para trocar a pasta.</summary>
@@ -89,15 +101,26 @@ public sealed class AppSettings
 
 public static class AppPaths
 {
+    /// <summary>Variável de ambiente que liga o modo de teste. Ver docs/MODO-DE-TESTE.md.</summary>
+    public const string VariavelModoDeTeste = "ANALISTAHUB_TESTE";
+
     /// <summary>
-    /// Modo de teste (ANALISTAHUB_TESTE=1): instância paralela, com dados próprios e sem bandeja nem
-    /// atalho global. Existe para verificar a interface sem tocar na sessão de quem está trabalhando.
+    /// Modo de teste: instância paralela à do analista, com pasta de dados própria, sem atalho global
+    /// e sem ícone de bandeja. Existe para uma sessão de agente provar a UI por captura de janela
+    /// (PrintWindow) sem mexer na instalação, nas preferências e na sessão de quem está trabalhando.
     /// </summary>
-    public static bool IsTest { get; } = Environment.GetEnvironmentVariable("ANALISTAHUB_TESTE") == "1";
+    public static bool ModoDeTeste { get; } = LerModoDeTeste();
+
+    private static bool LerModoDeTeste()
+    {
+        var valor = Environment.GetEnvironmentVariable(VariavelModoDeTeste);
+        if (string.IsNullOrWhiteSpace(valor)) return false;
+        return valor.Trim() is "1" or "true" or "True" or "sim" or "SIM";
+    }
 
     public static string DataDir { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        IsTest ? "AnalistaHub-teste" : "AnalistaHub");
+        ModoDeTeste ? "AnalistaHub-teste" : "AnalistaHub");
 
     public static string ToolsDir => Path.Combine(DataDir, "tools");
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");

@@ -67,7 +67,8 @@
   "network": {
     "label": "Inventário (HTTP)",
     "host": "${CFG:mkt-serial.host}",
-    "port": 3113
+    "port": 3113,
+    "probe": false
   },
   "timeoutSeconds": 14,
   "logFile": "%TEMP%/mkt_serial.log",
