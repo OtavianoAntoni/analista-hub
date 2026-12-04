@@ -962,33 +962,39 @@ public sealed partial class MainWindow : Window
         {
             var catalog = SseCatalog.Current;
             var data = new StackPanel { Spacing = 8 };
-            data.Children.Add(KeyValue("Arquivo", catalog.DataPath));
-            data.Children.Add(KeyValue("Conteúdo", catalog.Loaded
-                ? $"{catalog.Cities.Count} cidades · {catalog.TotalWithAccess} com NM/OLT/VPN · " +
-                  $"{catalog.TotalLines} linhas · base de {catalog.Generated}"
-                : catalog.Error ?? "base não carregada"));
-            if (catalog.Sources.Count > 0)
-                data.Children.Add(KeyValue("Origem", string.Join("   ·   ", catalog.Sources.Select(s => s.File))));
 
-            // NET-005: de onde veio a lista de NMs (share, variável, pasta do usuário) e o caminho
-            // efetivo. Quando a origem configurada falha, o aviso aparece AQUI — não só no log.
-            data.Children.Add(KeyValue("Rede interna", catalog.RedeResumo));
-            if (catalog.RedeAviso.Length > 0)
-                data.Children.Add(Muted(catalog.RedeAviso));
-
-            // recarrega sem fechar o app: o catálogo é singleton e a lista de NMs pode ter chegado
-            // ao share depois da abertura
-            var recarregar = new Button { Content = "Recarregar dados" };
-            recarregar.Click += (_, _) =>
+            // CX-SSE-001: a transparência da base é comentário extra. Com extras desligados fica só o
+            // botão de importar — é o único caminho pela UI para a lista de NMs, então nunca some.
+            if (App.Settings.ShowExtras)
             {
-                var novo = SseCatalog.Reload();
-                AppPaths.Log($"Recarregar dados: {novo.RedeResumo}");
-                RenderSelectedPage();
-                Views.ToastController.ShowMessage("Base recarregada",
-                    $"{novo.Cities.Count} cidades · {novo.TotalWithAccess} com NM",
-                    novo.RedeResumo);
-            };
-            data.Children.Add(recarregar);
+                data.Children.Add(KeyValue("Arquivo", catalog.DataPath));
+                data.Children.Add(KeyValue("Conteúdo", catalog.Loaded
+                    ? $"{catalog.Cities.Count} cidades · {catalog.TotalWithAccess} com NM/OLT/VPN · " +
+                      $"{catalog.TotalLines} linhas · base de {catalog.Generated}"
+                    : catalog.Error ?? "base não carregada"));
+                if (catalog.Sources.Count > 0)
+                    data.Children.Add(KeyValue("Origem", string.Join("   ·   ", catalog.Sources.Select(s => s.File))));
+
+                // NET-005: de onde veio a lista de NMs (share, variável, pasta do usuário) e o caminho
+                // efetivo. Quando a origem configurada falha, o aviso aparece AQUI — não só no log.
+                data.Children.Add(KeyValue("Rede interna", catalog.RedeResumo));
+                if (catalog.RedeAviso.Length > 0)
+                    data.Children.Add(Muted(catalog.RedeAviso));
+
+                // recarrega sem fechar o app: o catálogo é singleton e a lista de NMs pode ter chegado
+                // ao share depois da abertura
+                var recarregar = new Button { Content = "Recarregar dados" };
+                recarregar.Click += (_, _) =>
+                {
+                    var novo = SseCatalog.Reload();
+                    AppPaths.Log($"Recarregar dados: {novo.RedeResumo}");
+                    RenderSelectedPage();
+                    Views.ToastController.ShowMessage("Base recarregada",
+                        $"{novo.Cities.Count} cidades · {novo.TotalWithAccess} com NM",
+                        novo.RedeResumo);
+                };
+                data.Children.Add(recarregar);
+            }
 
             // SSE-002: importar a lista de NMs pela UI. Antes só dava para editar config.local.json ou
             // copiar o arquivo à mão — e a consulta ficava sem NM sem o usuário saber o motivo.
@@ -1037,9 +1043,10 @@ public sealed partial class MainWindow : Window
             };
             data.Children.Add(importar);
 
-            data.Children.Add(Muted("Nada é consultado na rede: os dados ficam neste arquivo (planilhas do SSE + " +
-                                    "cadastro de municípios da ANATEL). Para atualizar, rode build_merge.py e copie o " +
-                                    "JSON para a pasta de dados do Hub."));
+            // CX-SSE-001: o parágrafo que explica de onde vêm os dados também é comentário extra
+            AddExtra(data, "Nada é consultado na rede: os dados ficam neste arquivo (planilhas do SSE + " +
+                           "cadastro de municípios da ANATEL). Para atualizar, rode build_merge.py e copie o " +
+                           "JSON para a pasta de dados do Hub.");
             AddBlock("Base de dados", data);
 
             // mesmas opções do menu ⚙ do painel de consulta: uma preferência, dois lugares
@@ -1559,7 +1566,9 @@ public sealed partial class MainWindow : Window
             AddBlock("Comportamento do atalho", comportamento);
         }
 
-        AddBlock("Configurações e credenciais", requirements);
+        // CX-SSE-002: ferramenta de base (kind=dataset) não tem credenciais nem serviço — o bloco não
+        // existe para ela. Antes ele só não aparecia porque ficava vazio.
+        if (!tool.IsDataset) AddBlock("Configurações e credenciais", requirements);
 
         // 4 — apresentação do resultado
         var output = new StackPanel { Spacing = 10 };
