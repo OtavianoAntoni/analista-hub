@@ -32,29 +32,70 @@ public static class UpdateService
     /// <summary>Chaves de configuração local (mesmo padrão de <c>MKT-002</c>: default no build, override na máquina).</summary>
     public const string GitHubRepoKey = "updater.github-repo";
     public const string GitLabRepoKey = "updater.gitlab-repo";
-    /// <summary>Branch seguida pelo atualizador (padrão: <c>main</c>).</summary>
+    /// <summary>
+    /// Canal escolhido, espelhado em <c>config.local.json</c> para ficar verificável no arquivo
+    /// (UPD-004). É o mesmo valor que a tela grava em <c>settings.json</c>.
+    /// </summary>
+    public const string ChannelKey = "updater.channel";
+    /// <summary>
+    /// Chave antiga do canal (até a 2.4.1). Continua sendo lida quando <see cref="ChannelKey"/> não
+    /// existe, para a configuração de quem já usava não ser ignorada; a tela grava só a chave nova.
+    /// </summary>
     public const string BranchKey = "updater.branch";
 
     public const string DefaultBranch = "main";
 
     /// <summary>
-    /// Branch de atualização efetiva. Aceita só nome simples de branch (letras, dígitos, <c>. - _</c>):
-    /// qualquer outra coisa volta para <c>main</c> — o valor entra numa URL e não pode virar caminho.
+    /// Canal efetivo e de onde ele veio — o log precisa disso para explicar por que a consulta foi
+    /// para uma URL e não para outra (UPD-004/UPD-005).
     /// </summary>
-    public static string Branch()
+    public sealed record BranchInfo(string Name, string Source, string? Recusado = null);
+
+    /// <summary>Canal efetivo (só o nome).</summary>
+    public static string Branch() => EffectiveBranch().Name;
+
+    /// <summary>
+    /// Resolve o canal nesta ordem (UPD-004): escolha da tela (<c>settings.json</c>) →
+    /// <c>updater.channel</c> → <c>updater.branch</c> (chave antiga) → <c>main</c>.
+    ///
+    /// A escolha da tela vale SEMPRE. Antes era o contrário: o <c>config.local.json</c> vinha primeiro e
+    /// o <c>config.example.json</c> versionado traz <c>"updater.branch": "main"</c> — quem copiou o modelo
+    /// trocava o canal na tela e o app continuava consultando <c>main</c>, em runtime e depois de
+    /// reiniciar. O valor de uma chave só é aceito se for um nome de branch válido: ele entra numa URL e
+    /// não pode virar caminho.
+    /// </summary>
+    public static BranchInfo EffectiveBranch()
     {
-        var bruto = LocalConfig.Get(BranchKey);
-        if (string.IsNullOrWhiteSpace(bruto)) bruto = SettingsService.Current.UpdateBranch;
+        var daTela = LerCanal(SettingsService.Current.UpdateBranch, "Configurações");
+        if (daTela is not null) return daTela;
 
+        var doCanal = LerCanal(LocalConfig.Get(ChannelKey), LocalConfig.FilePath + " (" + ChannelKey + ")");
+        if (doCanal is not null) return doCanal;
+
+        var doLegado = LerCanal(LocalConfig.Get(BranchKey), LocalConfig.FilePath + " (" + BranchKey + ", chave antiga)");
+        if (doLegado is not null) return doLegado;
+
+        return new BranchInfo(DefaultBranch, "padrão");
+    }
+
+    /// <summary>Nome vazio = não escolhido (null). Nome inválido = cai em <c>main</c>, com o motivo no registro.</summary>
+    private static BranchInfo? LerCanal(string? bruto, string origem)
+    {
         var nome = (bruto ?? "").Trim().ToLowerInvariant();
-        if (nome.Length == 0 || nome.Length > 64 || nome.StartsWith('-') || nome.EndsWith('-') || nome.Contains(".."))
-            return DefaultBranch;
+        if (nome.Length == 0) return null;
 
-        foreach (var c in nome)
-            if (!char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_'))
-                return DefaultBranch;
+        var invalido = nome.Length > 64 || nome.StartsWith('-') || nome.EndsWith('-') || nome.Contains("..");
+        if (!invalido)
+            foreach (var c in nome)
+                if (!char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_'))
+                {
+                    invalido = true;
+                    break;
+                }
 
-        return nome;
+        return invalido
+            ? new BranchInfo(DefaultBranch, origem + " — valor inválido ignorado", bruto)
+            : new BranchInfo(nome, origem);
     }
 
     /// <summary>Branches oferecidas na tela (o config.local.json aceita qualquer outra).</summary>
@@ -110,14 +151,94 @@ public static class UpdateService
         if (!string.IsNullOrWhiteSpace(configured))
             return new[] { new UpdateChannel("configurado", configured.Trim()) };
 
-        var branch = Branch();
-        var sufixo = string.Equals(branch, DefaultBranch, StringComparison.OrdinalIgnoreCase) ? "" : " · " + branch;
+        var branch = EffectiveBranch();
+        var sufixo = string.Equals(branch.Name, DefaultBranch, StringComparison.OrdinalIgnoreCase) ? "" : " · " + branch.Name;
 
         return new[]
         {
-            new UpdateChannel("GitHub" + sufixo, FeedFor(LocalConfig.Get(GitHubRepoKey), DefaultGitHubRepo, gitlab: false)),
-            new UpdateChannel("GitLab" + sufixo, FeedFor(LocalConfig.Get(GitLabRepoKey), DefaultGitLabRepo, gitlab: true))
+            new UpdateChannel("GitHub" + sufixo,
+                FeedFor(LocalConfig.Get(GitHubRepoKey), DefaultGitHubRepo, gitlab: false, branch.Name), "GitHub"),
+            new UpdateChannel("GitLab" + sufixo,
+                FeedFor(LocalConfig.Get(GitLabRepoKey), DefaultGitLabRepo, gitlab: true, branch.Name), "GitLab")
         };
+    }
+
+    /// <summary>
+    /// Grava no <c>hub.log</c> o canal escolhido, de onde ele veio e a URL completa de cada provedor
+    /// (UPD-004/UPD-005). É o que permite responder "por que consultou essa URL?" sem depender de
+    /// reproduzir o problema na tela.
+    /// </summary>
+    public static void LogContext()
+    {
+        var branch = EffectiveBranch();
+        AppPaths.Log($"update: canal «{branch.Name}» — origem: {branch.Source}" +
+                     (string.IsNullOrWhiteSpace(branch.Recusado) ? "" : $" (valor recusado «{branch.Recusado}»)"));
+
+        if (!string.IsNullOrWhiteSpace(SettingsService.Current.UpdateFeedUrl))
+            AppPaths.Log("update: endereço fixo em settings.json (UpdateFeedUrl) — enquanto ele existir, " +
+                         "o canal escolhido na tela não é consultado");
+
+        foreach (var canal in Channels())
+            AppPaths.Log($"update: consulta «{canal.Name}» ({canal.Provider}) — {canal.FeedUrl}");
+    }
+
+    /// <summary>
+    /// Troca o canal em UM gesto (UPD-004): grava a escolha em <c>settings.json</c> e o espelho em
+    /// <c>config.local.json</c>, e invalida o que era do canal anterior. Nome inválido não é aplicado.
+    /// </summary>
+    public static bool TrySetChannel(string? escolha, out string canal, out string erro)
+    {
+        canal = "";
+        erro = "";
+
+        var info = LerCanal(escolha, "Configurações");
+        if (info is null)
+        {
+            erro = "informe o canal: " + string.Join(" ou ", BranchesConhecidas);
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(info.Recusado))
+        {
+            erro = $"canal inválido «{info.Recusado}»: use letras, dígitos, ponto, hífen ou sublinhado";
+            return false;
+        }
+
+        var anterior = EffectiveBranch().Name;
+        canal = info.Name;
+
+        SettingsService.Current.UpdateBranch = info.Name;
+        ResetChannelState();                       // nada do canal antigo sobrevive à troca
+        SettingsService.Save();
+
+        var gravou = LocalConfig.Set(ChannelKey, info.Name);
+        AppPaths.Log($"update: canal trocado de «{anterior}» para «{info.Name}»" +
+                     (gravou ? "" : " — config.local.json não pôde ser gravado (a escolha vale por settings.json)"));
+        LogContext();
+        return true;
+    }
+
+    /// <summary>
+    /// Canal novo, estado velho não vale: descarta pacote baixado do canal anterior, a marca de "já
+    /// avisei" e o resultado em memória. Sem isso o app ofereceria instalar um pacote do outro canal
+    /// (comportamento híbrido depois da troca).
+    /// </summary>
+    public static void ResetChannelState()
+    {
+        try
+        {
+            if (Directory.Exists(AppPaths.UpdateDir))
+                foreach (var dir in Directory.GetDirectories(AppPaths.UpdateDir))
+                {
+                    try { Directory.Delete(dir, true); }
+                    catch (Exception ex) { AppPaths.Log($"update: não consegui apagar {dir} — {ex.Message}"); }
+                }
+        }
+        catch (Exception ex) { AppPaths.Log("update: limpeza do canal falhou — " + ex.Message); }
+
+        SettingsService.Current.PendingUpdateVersion = "";
+        SettingsService.Current.NotifiedUpdateVersion = "";
+        LastCheck = null;
     }
 
     /// <summary>
@@ -125,15 +246,14 @@ public static class UpdateService
     /// (b) repositório → monta o endereço do manifesto; (c) vazio → default embutido.
     /// Branch <c>main</c> usa a última release publicada; qualquer outra branch usa o
     /// <c>latest.json</c> versionado naquela branch (mesmo formato, mesma verificação de SHA-256 —
-    /// não existe segundo caminho de download).
+    /// não existe segundo caminho de download). O MESMO canal vale para GitHub e GitLab (UPD-002).
     /// </summary>
-    private static string FeedFor(string configured, string fallbackRepo, bool gitlab)
+    private static string FeedFor(string configured, string fallbackRepo, bool gitlab, string branch)
     {
         var raw = string.IsNullOrWhiteSpace(configured) ? fallbackRepo : configured.Trim();
         if (LooksLikeFeed(raw)) return raw;
 
         var repo = raw.TrimEnd('/');
-        var branch = Branch();
 
         if (!string.Equals(branch, DefaultBranch, StringComparison.OrdinalIgnoreCase))
         {
@@ -171,6 +291,9 @@ public static class UpdateService
         var canais = Channels();
         var falhas = new List<string>();
 
+        // UPD-004: antes de sair para a rede, o log guarda canal escolhido, origem e as URLs.
+        LogContext();
+
         // UPD-002: cada canal é tentado em ordem; o primeiro que resolver a release vale. "Falha" é
         // rede/DNS/timeout, 4xx-5xx (429 incluso), manifesto inválido ou pacote sem hash publicado.
         for (var i = 0; i < canais.Count; i++)
@@ -192,7 +315,7 @@ public static class UpdateService
 
         return new UpdateCheck
         {
-            Ok = false, CurrentVersion = current, CheckedAtUtc = now,
+            Ok = false, CurrentVersion = current, CheckedAtUtc = now, Channel = null,
             Error = "Não foi possível verificar atualizações. " + string.Join(" · ", falhas)
         };
     }
@@ -205,6 +328,9 @@ public static class UpdateService
         {
             var feed = canal.FeedUrl;
             string json;
+
+            // UPD-005: a URL completa de cada tentativa fica no log — inclusive quando dá certo.
+            AppPaths.Log($"update: GET «{canal.Name}» — {feed}");
 
             // Canal em pasta (share de rede, %LOCALAPPDATA%, unidade mapeada): nada precisa ser
             // público. É o caminho natural em rede corporativa — o CI/analista copia a pasta lá.
@@ -221,38 +347,62 @@ public static class UpdateService
                 using var http = CreateClient();
                 using var resp = await http.GetAsync(feed, HttpCompletionOption.ResponseHeadersRead, ct);
 
+                // Dois 404 diferentes: manifesto que não existe no canal (path/branch errado ou pipeline
+                // que não publicou) × canal válido sem versão publicada. A mensagem diz qual é o caso.
                 if (resp.StatusCode == HttpStatusCode.NotFound)
-                    return (null, "HTTP 404 — nenhuma versão publicada nesse canal");
+                    return (null, $"HTTP 404 em {feed} — nenhum manifesto publicado nesse canal " +
+                                  "(confira se a branch existe e se o pipeline grava o latest.json nela)");
                 if (resp.StatusCode == HttpStatusCode.Unauthorized || resp.StatusCode == HttpStatusCode.Forbidden)
-                    return (null, $"acesso recusado (HTTP {(int)resp.StatusCode}) — repositório privado exige token");
+                    return (null, $"acesso recusado (HTTP {(int)resp.StatusCode}) em {feed} — repositório privado exige token");
                 if ((int)resp.StatusCode == 429)
-                    return (null, "limite de requisições (HTTP 429)");
+                    return (null, $"limite de requisições (HTTP 429) em {feed}");
                 if (!resp.IsSuccessStatusCode)
-                    return (null, $"HTTP {(int)resp.StatusCode}");
+                    return (null, $"HTTP {(int)resp.StatusCode} em {feed}");
 
                 json = await resp.Content.ReadAsStringAsync(ct);
             }
 
             var manifest = JsonSerializer.Deserialize<UpdateManifest>(json, JsonOptions);
             if (manifest is null || string.IsNullOrWhiteSpace(manifest.Version))
-                return (null, "manifesto inválido (sem campo \"version\")");
+                return (null, $"manifesto inválido em {feed} (sem campo \"version\")");
 
             var latest = Normalize(manifest.Version);
-            // "2.5.0-beta" normalizava para "2.5.0" e era oferecida como versão final.
-            if (IsPreRelease(manifest.Version) || !IsNewer(latest, current))
+            var comparacao = CompareVersions(manifest.Version, current);
+
+            // Pré-release só vale no canal que a publica (beta/rc); no main ela esconderia a estável.
+            var estavel = string.Equals(EffectiveBranch().Name, DefaultBranch, StringComparison.OrdinalIgnoreCase);
+            if (estavel && IsPreRelease(manifest.Version))
+                return (null, $"manifesto publica pré-release {manifest.Version.Trim()} — o canal main só instala versão estável");
+
+            if (comparacao == 0)
                 return (new UpdateCheck
                 {
                     Ok = true, Channel = canal.Name, ChannelFeed = feed, CurrentVersion = current,
                     LatestVersion = latest, CheckedAtUtc = now,
-                    Message = $"Você está na versão mais recente ({current})."
+                    Message = $"Você está na versão mais recente ({current}) — canal {canal.Name}."
                 }, null);
 
             var asset = PickAsset(manifest);
             if (asset is null)
-                return (null, $"versão {latest} publicada sem pacote para {AssetKey}");
+                return (null, $"versão {latest} publicada em {feed} sem pacote para {AssetKey}");
 
             if (string.IsNullOrWhiteSpace(asset.Sha256))
-                return (null, $"versão {latest} sem SHA-256 publicado — download recusado por segurança");
+                return (null, $"versão {latest} publicada em {feed} sem SHA-256 — download recusado por segurança");
+
+            // UPD-004: trocar beta → main não pode rebaixar em silêncio. O pacote vai junto para a tela
+            // poder oferecer a instalação da versão anterior com confirmação explícita.
+            if (comparacao < 0)
+            {
+                AppPaths.Log($"update: canal «{canal.Name}» publica {latest}, anterior à instalada {current} — rebaixamento bloqueado");
+                return (new UpdateCheck
+                {
+                    Ok = true, Channel = canal.Name, ChannelFeed = feed, CurrentVersion = current,
+                    LatestVersion = latest, Notes = manifest.Notes, Asset = asset, Downgrade = true,
+                    CheckedAtUtc = now,
+                    Message = $"O canal {canal.Name} tem a versão {latest}, anterior à instalada ({current}). " +
+                              "Não rebaixo sozinho: confirme na tela se quiser voltar."
+                }, null);
+            }
 
             AppPaths.Log($"update: canal «{canal.Name}» — versão {latest} disponível (instalada {current})");
             return (new UpdateCheck
@@ -551,7 +701,10 @@ public static class UpdateService
         return uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback;
     }
 
-    /// <summary>Versão com sufixo de pré-release (<c>2.5.0-beta</c>) não é oferecida como atualização.</summary>
+    /// <summary>
+    /// Versão com sufixo de pré-release (<c>2.5.0-beta.1</c>). Só é oferecida no canal que a publica —
+    /// no <c>main</c> ela esconderia a estável.
+    /// </summary>
     private static bool IsPreRelease(string version)
     {
         var v = (version ?? "").Trim();
@@ -646,31 +799,82 @@ public static class UpdateService
     }
 
     /// <summary>Compara versões numéricas ("0.2.0" &gt; "0.1.9"). Texto sem número perde de qualquer versão.</summary>
-    public static bool IsNewer(string latest, string current)
+    public static bool IsNewer(string latest, string current) => CompareVersions(latest, current) > 0;
+
+    /// <summary>
+    /// Compara versão publicada × instalada: &gt;0 mais nova, 0 igual, &lt;0 anterior (rebaixamento).
+    /// Pré-release ordena ANTES da versão final do mesmo número (2.5.0-beta.1 &lt; 2.5.0), como em SemVer —
+    /// antes o sufixo era descartado na normalização e a pré-release podia ser oferecida como final.
+    /// </summary>
+    public static int CompareVersions(string published, string installed)
     {
-        if (!TryParse(latest, out var a)) return false;
-        if (!TryParse(current, out var b)) return true;
-        return a > b;
+        var (pub, pubPre) = SplitVersion(published);
+        var (cur, curPre) = SplitVersion(installed);
+
+        for (var i = 0; i < 4; i++)
+        {
+            var c = pub[i].CompareTo(cur[i]);
+            if (c != 0) return c;
+        }
+
+        if (pubPre.Count == 0 && curPre.Count == 0) return 0;
+        if (pubPre.Count == 0) return 1;     // 2.5.0 > 2.5.0-beta.1
+        if (curPre.Count == 0) return -1;
+
+        for (var i = 0; i < Math.Min(pubPre.Count, curPre.Count); i++)
+        {
+            var a = pubPre[i];
+            var b = curPre[i];
+            var aNum = int.TryParse(a, out var an);
+            var bNum = int.TryParse(b, out var bn);
+
+            if (aNum && bNum)
+            {
+                var c = an.CompareTo(bn);
+                if (c != 0) return c;
+            }
+            else if (aNum) return -1;        // numérico < alfanumérico
+            else if (bNum) return 1;
+            else
+            {
+                var c = string.CompareOrdinal(a, b);
+                if (c != 0) return c;
+            }
+        }
+
+        return pubPre.Count.CompareTo(curPre.Count);
     }
 
-    private static bool TryParse(string text, out Version version)
+    /// <summary>Núcleo numérico (4 posições) + identificadores de pré-release (metadado de build sai fora).</summary>
+    private static (int[] Core, List<string> Pre) SplitVersion(string version)
     {
-        version = new Version(0, 0, 0, 0);
-        var v = Normalize(text);
-        if (string.IsNullOrWhiteSpace(v)) return false;
+        var v = (version ?? "").Trim().TrimStart('v', 'V');
+
+        var build = v.IndexOf('+');
+        if (build >= 0) v = v[..build];
+
+        var pre = new List<string>();
+        var dash = v.IndexOf('-');
+        if (dash > 0)
+        {
+            pre = v[(dash + 1)..].Split('.', StringSplitOptions.RemoveEmptyEntries).ToList();
+            v = v[..dash];
+        }
+
+        var core = new int[4];
         var parts = v.Split('.');
-        if (parts.Length is < 1 or > 4) return false;
-        var nums = new int[4];
-        for (var i = 0; i < parts.Length; i++)
-            if (!int.TryParse(parts[i], out nums[i]) || nums[i] < 0) return false;
-        version = new Version(nums[0], nums[1], nums[2], nums[3]);
-        return true;
+        for (var i = 0; i < Math.Min(4, parts.Length); i++)
+            int.TryParse(parts[i], out core[i]);
+
+        return (core, pre);
     }
 
     /// <summary>Texto humano do estado da última verificação (usado na tela e no CLI).</summary>
     public static string Describe(UpdateCheck check)
     {
         if (!check.Ok) return check.Error ?? "Falha ao verificar atualizações.";
+        if (check.Downgrade)
+            return check.Message ?? $"O canal tem a versão anterior {check.LatestVersion} (instalada {check.CurrentVersion}).";
         if (check.HasUpdate)
             return $"Atualização disponível: v{check.LatestVersion} (instalada: v{check.CurrentVersion}).";
         return check.Message ?? $"Você está na versão mais recente (v{check.CurrentVersion}).";
@@ -708,8 +912,13 @@ public sealed class UpdateCheck
     public string? Message { get; init; }
     public string? Error { get; init; }
     public DateTimeOffset CheckedAtUtc { get; init; }
-    public bool HasUpdate => Ok && Asset is not null && !string.IsNullOrWhiteSpace(LatestVersion);
+    /// <summary>
+    /// UPD-004: o canal publica uma versão ANTERIOR à instalada. O pacote vem no resultado, mas
+    /// <see cref="HasUpdate"/> fica falso — instalar exige confirmação explícita na tela.
+    /// </summary>
+    public bool Downgrade { get; init; }
+    public bool HasUpdate => Ok && !Downgrade && Asset is not null && !string.IsNullOrWhiteSpace(LatestVersion);
 }
 
-/// <summary>Um canal de atualização: nome (para log e tela) + endereço do manifesto.</summary>
-public sealed record UpdateChannel(string Name, string FeedUrl);
+/// <summary>Um canal de atualização: nome (para log e tela), endereço do manifesto e o provedor.</summary>
+public sealed record UpdateChannel(string Name, string FeedUrl, string Provider = "");

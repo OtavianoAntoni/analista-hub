@@ -24,7 +24,7 @@
     <EnableMsixTooling>false</EnableMsixTooling>
     <PublishReadyToRun>false</PublishReadyToRun>
     <WindowsSdkPackageVersion>10.0.19041.57</WindowsSdkPackageVersion>
-    <Version>2.4.1</Version>
+    <Version>2.4.2</Version>
     <Company>Analista Hub</Company>
     <Product>Analista Hub</Product>
   </PropertyGroup>

@@ -2331,6 +2331,7 @@ public sealed partial class MainWindow : Window
                 UpdateStage.Downloading => $"Baixando… {state.Fraction:P0}",
                 UpdateStage.Ready => "Instalar",
                 UpdateStage.Installing => "Instalando…",
+                UpdateStage.Downgrade => "Instalar versão anterior…",
                 UpdateStage.Failed => "Tentar novamente",
                 _ => "Buscar atualizações"
             };
@@ -2359,7 +2360,7 @@ public sealed partial class MainWindow : Window
         _updateFlowHandler = RenderUpdate;
         UpdateFlow.Changed += _updateFlowHandler;
 
-        checkNow.Click += (_, _) =>
+        checkNow.Click += async (_, _) =>
         {
             // Botão único (UPD-001 revisado): "Instalar" só age com pacote baixado E conferido.
             if (UpdateFlow.Current.CanInstall)
@@ -2368,6 +2369,38 @@ public sealed partial class MainWindow : Window
                 RenderUpdate(UpdateFlow.Current);
                 return;
             }
+
+            // UPD-004: voltar de canal não rebaixa sozinho — pergunta uma vez, com a versão na frente.
+            if (UpdateFlow.Current.NeedsDowngradeConfirmation)
+            {
+                var alvo = UpdateFlow.Current.Version ?? "anterior";
+                var confirmar = new ContentDialog
+                {
+                    Title = "Instalar uma versão anterior?",
+                    Content = $"O canal escolhido tem a versão {alvo}, mais antiga que a instalada " +
+                              $"({UpdateService.CurrentVersion}). Isso reverte o app para a versão do canal.",
+                    PrimaryButtonText = $"Instalar {alvo}",
+                    CloseButtonText = "Cancelar",
+                    DefaultButton = ContentDialogButton.Close,
+                    XamlRoot = (Content as FrameworkElement)?.XamlRoot
+                };
+
+                ContentDialogResult escolha;
+                try { escolha = await confirmar.ShowAsync(); }
+                catch (Exception ex)
+                {
+                    AppPaths.Log("update: confirmação de downgrade falhou — " + ex.Message);
+                    escolha = ContentDialogResult.None;
+                }
+
+                if (escolha == ContentDialogResult.Primary)
+                {
+                    AppPaths.Log($"update: rebaixamento confirmado pelo usuário para {alvo}");
+                    _ = UpdateFlow.StartAsync(allowDowngrade: true);
+                }
+                return;
+            }
+
             StartUpdateFlow();
         };
 
@@ -2393,30 +2426,46 @@ public sealed partial class MainWindow : Window
         updatePanel.Children.Add(updateNotes);
         updatePanel.Children.Add(autoCheckToggle);
 
-        // Branch seguida pelo atualizador: main = estável (última release), beta = manifesto da branch.
+        // Canal seguido pelo atualizador: main = estável (última release), beta = manifesto da branch.
         // Um único caminho de download para as duas: muda só a URL do manifesto; o pacote continua sendo
         // um arquivo só, conferido por SHA-256 antes de instalar.
         var branchCombo = new ComboBox { Header = "Branch de atualização", MinWidth = 240 };
         foreach (var b in UpdateService.BranchesConhecidas) branchCombo.Items.Add(b);
-        var branchAtual = UpdateService.Branch();
-        branchCombo.SelectedItem = UpdateService.BranchesConhecidas.Contains(branchAtual) ? branchAtual : UpdateService.DefaultBranch;
+        var canalAtual = UpdateService.EffectiveBranch();
+        branchCombo.SelectedItem = UpdateService.BranchesConhecidas.Contains(canalAtual.Name)
+            ? canalAtual.Name
+            : UpdateService.DefaultBranch;
         branchCombo.SelectionChanged += (_, _) =>
         {
             var escolhida = branchCombo.SelectedItem as string ?? UpdateService.DefaultBranch;
-            if (string.Equals(escolhida, App.Settings.UpdateBranch, StringComparison.OrdinalIgnoreCase)) return;
-            App.Settings.UpdateBranch = escolhida;
-            SettingsService.Save();
-            UpdateService.LastCheck = null;   // a próxima verificação é de outro canal
-            AppPaths.Log("atualização: branch = " + escolhida);
+            if (string.Equals(escolhida, UpdateService.EffectiveBranch().Name, StringComparison.OrdinalIgnoreCase)) return;
+
+            // UPD-004: um gesto grava a escolha (settings.json + config.local.json) e descarta o que era
+            // do canal anterior — pacote baixado, "já avisei", resultado da última consulta.
+            if (!UpdateService.TrySetChannel(escolhida, out var canal, out var erro))
+            {
+                AppPaths.Log("atualização: troca de canal recusada — " + erro);
+                DispatcherQueue.TryEnqueue(RenderSelectedPage);
+                return;
+            }
+
+            AppPaths.Log("atualização: branch = " + canal + " (escolha gravada; nada do canal anterior foi mantido)");
+            UpdateFlow.Reset();
             DispatcherQueue.TryEnqueue(RenderSelectedPage);   // atualiza o texto dos canais
         };
         updatePanel.Children.Add(branchCombo);
+
+        // Diagnóstico sem abrir o log: qual canal a consulta usa de fato e de onde ele veio (UPD-004).
+        updatePanel.Children.Add(Muted($"Canal em uso: {canalAtual.Name}."));
+        AddExtra(updatePanel, $"Canal efetivo: {canalAtual.Name} · origem: {canalAtual.Source}.");
         AddExtra(updatePanel, "main acompanha a versão estável publicada; beta acompanha o latest.json da branch beta (testes). O download é o mesmo nos dois: um arquivo, conferido por SHA-256 antes de instalar.");
 
         // CX-GLB-004 / CFG-006: o texto diz o que acontece de verdade (UPD-002: GitHub primário, GitLab
         // só como fallback) e é comentário extra.
         var cadeia = string.Join(" → ", UpdateService.Channels().Select(c => c.Name));
-        AddExtra(updatePanel, $"Canais: {cadeia}. O GitHub é o primário; o GitLab só entra se o primário falhar. Configuráveis em config.local.json: {UpdateService.GitHubRepoKey} / {UpdateService.GitLabRepoKey}.");
+        AddExtra(updatePanel, $"Canais: {cadeia}. O GitHub é o primário; o GitLab só entra se o primário falhar. Configuráveis em config.local.json: {UpdateService.GitHubRepoKey} / {UpdateService.GitLabRepoKey} / {UpdateService.ChannelKey}.");
+        // A URL completa de cada tentativa fica no hub.log (e no `--update-channels`): aqui só o atalho.
+        AddExtra(updatePanel, "URL consultada em cada tentativa: veja o log.");
         updatePanel.Children.Add(Muted("A troca de versão fecha o app, substitui a pasta do programa e abre de novo. Se a versão nova não abrir, a anterior volta sozinha."));
         AddBlock("Atualizações", updatePanel);
         RenderUpdate(UpdateFlow.SyncFromDisk());

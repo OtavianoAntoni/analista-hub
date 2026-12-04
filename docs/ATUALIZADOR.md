@@ -1,0 +1,104 @@
+# Atualizador — canais, diagnóstico e publicação
+
+Doc de referência do canal de atualização depois do patch **2.4.2 (UPD-004 / UPD-005)**. O
+comportamento normativo está em `SPEC.md` §7.2; aqui ficam o procedimento e o diagnóstico.
+
+## 1. Como o app consulta
+
+Cada canal é uma URL de **manifesto** (`latest.json`). A cadeia é tentada em ordem e o primeiro que
+resolver a release vale (UPD-002):
+
+| canal escolhido | GitHub (primário) | GitLab (fallback) |
+|---|---|---|
+| `main` | `https://github.com/<owner>/<repo>/releases/latest/download/latest.json` | `https://gitlab.com/<grupo>/<repo>/-/releases/permalink/latest/downloads/latest.json` |
+| `beta` (ou outra branch) | `https://github.com/<owner>/<repo>/raw/beta/latest.json` | `https://gitlab.com/<grupo>/<repo>/-/raw/beta/latest.json` |
+
+O MESMO canal vale para os dois provedores. O download é sempre um `.zip` com `sha256` publicado no
+manifesto — canal não muda o caminho de verificação.
+
+## 2. Onde o canal é gravado (e quem manda)
+
+| ordem | lugar | quando vale |
+|---|---|---|
+| 1 | `settings.json` → `UpdateBranch` | escolha feita em Configurações → Atualizações |
+| 2 | `config.local.json` → `updater.channel` | padrão da máquina; espelho da escolha da tela |
+| 3 | `config.local.json` → `updater.branch` | chave antiga (até 2.4.1), só se as duas acima estiverem vazias |
+| 4 | `main` | padrão de fábrica |
+
+Trocar o canal na tela grava **os dois** arquivos (1 e 2) no mesmo gesto — é o que deixa o valor
+verificável em `config.local.json` e impede os dois de divergirem.
+
+> **Por que isso mudou:** até a 2.4.1 a ordem era a inversa (arquivo primeiro). Como o
+> `config.example.json` versionado traz `"updater.branch": "main"`, quem copiou o modelo trocava o
+> canal na tela e o app continuava consultando `main` — em runtime e depois de reiniciar.
+
+## 3. Regras que o canal precisa respeitar
+
+- **Pré-release só no canal que a publica.** No `main` um manifesto `-beta`/`-rc` é recusado; no `beta`
+  é oferecido normalmente (ordenação SemVer: `2.5.0-beta.1 < 2.5.0`).
+- **Sem rebaixamento silencioso.** Canal com versão anterior à instalada não baixa nada; a tela mostra
+  a versão e o botão só instala depois de confirmação.
+- **Troca de canal limpa o estado do canal antigo:** pacote baixado em `%LOCALAPPDATA%\AnalistaHub\update`,
+  `PendingUpdateVersion`, `NotifiedUpdateVersion` e o resultado em cache.
+- `UpdateFeedUrl` em `settings.json` (endereço fixo, legado) **desliga** a consulta por canal; o log
+  avisa quando ele está presente.
+
+## 4. Diagnóstico (sem abrir a tela)
+
+```
+AnalistaHub.exe --update-channels          canal efetivo, origem do valor e URL de cada provedor
+AnalistaHub.exe --update-channels          (JSON: canal, origem, escolha_na_tela, canais[])
+AnalistaHub.exe --set-channel beta         troca o canal gravando settings.json + config.local.json
+AnalistaHub.exe --check-update             consulta de verdade: canal usado, URL, versão, rebaixamento
+```
+
+O `hub.log` (`Abrir log` em Configurações → Sobre) passa a registrar, em cada verificação:
+
+```
+update: canal «beta» — origem: Configurações
+update: consulta «GitHub · beta» (GitHub) — https://github.com/<owner>/<repo>/raw/beta/latest.json
+update: consulta «GitLab · beta» (GitLab) — https://gitlab.com/<grupo>/<repo>/-/raw/beta/latest.json
+update: GET «GitHub · beta» — https://github.com/<owner>/<repo>/raw/beta/latest.json
+update: canal «GitHub · beta» falhou — HTTP 404 em <url> — nenhum manifesto publicado nesse canal …
+```
+
+Leitura rápida das mensagens:
+
+| mensagem | significa |
+|---|---|
+| `HTTP 404 em <url> — nenhum manifesto publicado nesse canal` | a URL está certa, mas o arquivo não existe: branch sem `latest.json` ou pipeline não publicou |
+| `manifesto publica pré-release … — o canal main só instala versão estável` | manifest errado no canal errado |
+| `publica X, anterior à instalada Y — rebaixamento bloqueado` | canal "atrás" da versão instalada (normal ao voltar de beta para main) |
+
+## 5. Publicar uma versão no canal
+
+O canal vem da **tag** (`.github/workflows/release.yml`):
+
+```
+git tag v2.4.2 && git push origin v2.4.2              # canal main  (release "latest")
+git tag v2.4.2-beta.1 && git push origin v2.4.2-beta.1 # canal beta  (pré-release)
+```
+
+O job publica a release e grava o `latest.json` **na raiz da branch do canal**
+(`main` ou `beta`). Branch `beta` precisa existir antes do primeiro beta.
+
+Estado verificado em 04/12/2026 (antes do patch): existiam as releases `v2.1.0 … v2.4.1`, **nenhuma
+beta**, e `latest.json` **só na branch `main`** — por isso o canal beta respondia 404. Antes de
+esperar o canal beta funcionando, publique um beta (tag acima) e confirme:
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}`n" https://github.com/<owner>/<repo>/raw/beta/latest.json   # 200
+curl.exe -s -o NUL -w "%{http_code}`n" https://gitlab.com/<grupo>/<repo>/-/raw/beta/latest.json # 200
+```
+
+## 6. Prova automatizada
+
+```
+python build/test-canal-update.py [--exe <AnalistaHub.exe>]
+```
+
+Sobe um servidor HTTP local imitando GitHub e GitLab e roda o app em modo CLI com dados de teste
+(`ANALISTAHUB_TESTE=1` → `%LOCALAPPDATA%\AnalistaHub-teste`). Cobre: persistência da troca nos dois
+arquivos, canal sobrevivendo a processo novo, `updater.branch` legado sem sequestrar a escolha, path
+da branch nos dois provedores, fallback GitLab, pré-release aceita no beta e recusada no main,
+rebaixamento bloqueado, 404 com a URL completa, download com SHA-256 e limpeza do estado na troca.

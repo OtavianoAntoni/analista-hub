@@ -123,7 +123,9 @@ jobs:
             gh release delete $tag --repo '${{ github.repository }}' --yes
           }
           # beta NÃO pode virar "latest": o canal main continua apontando para a última estável
-          $marcador = if ($canal -eq 'beta') { @('--prerelease') } else { @('--latest') }
+          # (string simples, NUNCA array: `@marcador` com um array de 1 item vira splat de caracteres
+          #  no PowerShell e o gh recebe "-", "-", "l", "a"... — foi assim que a release v2.4.1 falhou)
+          $marcador = if ($canal -eq 'beta') { '--prerelease' } else { '--latest' }
           # o Setup viaja como asset SEPARADO: o updater nunca o baixa como payload
           gh release create $tag `
             (Get-Item dist/release/*.zip).FullName `
@@ -134,7 +136,7 @@ jobs:
             --repo '${{ github.repository }}' `
             --title "Analista Hub $tag" `
             --notes-file dist/release/notas.md `
-            @marcador
+            $marcador
 
       # Canal por branch: o app lê /raw/<branch>/latest.json (GitHub) e /-/raw/<branch>/latest.json
       # (GitLab) — é o que a opção "Branch de atualização" usa. Um commit por release, só o manifesto:
