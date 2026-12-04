@@ -3,6 +3,26 @@
 > Resumo para quem usa o app. Uma seção por versão, no máximo ~10 itens, agrupados por tema.
 > Sem ID interno, sem nome de arquivo, sem detalhe técnico — o texto detalhado fica no `PATCHLOG.md`.
 
+## 2.5.1 — 04/12/2026
+
+**Novidades**
+
+- **Atualização sem intervenção**: quando o download termina, o app instala e reabre sozinho. Se
+  preferir decidir na hora, há um interruptor em Configurações → Atualizações.
+- **Aviso de configuração faltando**: abrir uma ferramenta que ainda não tem o servidor (ou a lista de
+  servidores) configurado não abre uma tela vazia — o app avisa o que falta, leva direto ao lugar de
+  preencher e destaca o campo.
+- **Vários servidores do VSC de uma vez**: uma linha por servidor, só com o endereço se quiser; dá
+  para colar a lista inteira.
+
+**Correções**
+
+- A atualização não para mais em "100%" esperando um clique.
+- O aviso de nova versão não mostra mais o texto "fixo — feche quando quiser", e o rodapé do aviso não
+  fica mais cortado.
+- A janela do VSC Log ficou mais limpa, sem ícone nem nome repetido no cabeçalho.
+- O pacote da versão de teste voltou a trazer a escolha de canal (estável/teste) nas Configurações.
+
 ## 2.5.0 — 04/12/2026
 
 **Novidades**

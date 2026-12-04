@@ -40,7 +40,7 @@ Propriedades medidas no alvo (protótipo em `vsc-recon/vsc_scan.py`, validado em
 
 | Área | Conteúdo |
 |---|---|
-| Cabeçalho | título, subtítulo e, à direita, **estado** (bolinha + o que está acontecendo) e o **arquivo** em uso |
+| Cabeçalho | **só** o subtítulo e, à direita, **estado** (bolinha + o que está acontecendo) e o **arquivo** em uso — sem ícone e sem o nome da janela (VSC-002). O título do Windows (barra de tarefas e Alt+Tab) continua `Analista Hub — VSC Log Monitor` |
 | Controles | **Número (DID)**, origem do teste (opcional), **janela** (5/15/30/60 min), **Consultar**, **Escutar**, chips `automática` / `todos` / um por servidor — **cada chip de servidor tem o ponto de status** (verde respondeu · vermelho falhou · cinza ainda não consultado) |
 | Lista (esquerda) | uma linha por tentativa: hora, VSC, código final (verde/amarelo/vermelho), id curto, nº de rotas e linhas, marca **novo** quando veio da escuta |
 | Detalhe (direita) | origem e pedido, rotas na tabela e portabilidade, **rotas tentadas na ordem** com o código SIP (e a marca `CAUSA`), portas de áudio do relay, **CDR** e **veredito** |
@@ -53,8 +53,21 @@ quando há mais de uma) · `SEM RESPOSTA SIP — disconnect N` · `INCOMPLETA �
 ## 4. Configuração: os servidores ficam na máquina, nunca no repositório
 
 O repositório é público e **não traz endereço nenhum**. Os VSC são informados **na própria
-ferramenta**: Configurações → *VSC Log Monitor* → bloco **Servidores do VSC** (uma linha por servidor,
-formato `RÓTULO|endereço[:porta]|teto_em_min`), com **Salvar servidores**.
+ferramenta**: Configurações → *VSC Log Monitor* → bloco **Servidores do VSC** (uma linha por servidor),
+com **Salvar servidores**.
+
+Duas formas por linha (VSC-001):
+
+| Linha | Item gravado |
+|---|---|
+| `192.0.2.10` | `192.0.2.10|192.0.2.10` — sem rótulo, o endereço é o nome do servidor na tela |
+| `192.0.2.11:8080` | `192.0.2.11:8080|192.0.2.11:8080` |
+| `VSC 1|192.0.2.12|30|11,21` | rótulo, endereço, teto de janela e DDDs (os dois últimos opcionais) |
+
+Colar uma lista de endereços, um por linha, funciona: até a 2.5.0 o editor exigia `RÓTULO|endereço`
+e recusava a linha sem rótulo — o relato "aceita apenas 1 servidor, a quebra de linha não vale" vinha
+daí. Hoje **todas** as linhas são validadas antes de gravar e a mensagem lista cada linha errada; a
+mesma validação roda sem interface em `AnalistaHub.exe --vsc-servers "<texto>"`.
 
 O mesmo dado também pode ser escrito direto em `%LOCALAPPDATA%\AnalistaHub\config.local.json`
 (arquivo da máquina, fora do git):
@@ -67,7 +80,10 @@ O mesmo dado também pode ser escrito direto em `%LOCALAPPDATA%\AnalistaHub\conf
 
 - Formato de cada item: `RÓTULO|endereço[:porta]|teto_em_min` (porta 80 quando omitida; teto opcional).
 - O rótulo é o que aparece no chip. A tela grava a mesma chave, separando os itens por `;`.
-- Sem a chave o painel abre normalmente, com o aviso de que a frota não está configurada.
+- **Sem a chave o painel não abre** (CFG-007): a ferramenta declara `requiredConfig` no manifesto,
+  então abrir o VSC Log com a frota vazia nega a abertura, avisa o que falta, leva à página da
+  ferramenta e destaca o bloco **Servidores do VSC**. É a mesma regra que vale para a Consulta SN sem
+  servidor de inventário. Preencher e voltar abre normalmente (sem reiniciar).
 - Endereço de exemplo é o da faixa de documentação (`192.0.2.0/24`, RFC 5737) de propósito.
 
 ### Teto de janela por aparelho (R8) — é custo, não limitação técnica

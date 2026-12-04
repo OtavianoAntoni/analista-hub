@@ -64,7 +64,9 @@ problema de catálogo, não de digitação.
 5. Se o script pede credencial: `credentials.fields` com `env` (nunca argumento de linha de
    comando) e, quando o serviço permitir, `credentials.validation` para validar ao digitar.
 6. Se depende de serviço: `network.host`/`port` para a bolinha de status e a mensagem de VPN.
-7. `dotnet build` + `AnalistaHub.exe --check-tools` verdes antes de publicar.
+7. Se **não funciona sem um dado desta máquina** (servidor, lista de servidores): `requiredConfig`
+   com `key` (chave do `config.local.json`) e `section` (área da página que preenche) — ver R15.
+8. `dotnet build` + `AnalistaHub.exe --check-tools` verdes antes de publicar.
 
 ## R4 — Credenciais (quando a ferramenta exige)
 
@@ -99,7 +101,8 @@ Proibido criar uma segunda bolinha para "status de login": o estado de autentica
 
 - manifesto inválido ou script inexistente;
 - `trigger` presente no manifesto (o conceito não existe mais — o gate aponta o campo a remover);
-- credenciais declaradas sem campos.
+- credenciais declaradas sem campos;
+- `requiredConfig` sem `key` ou sem `section` (CFG-007 — sem a área, o bloqueio não tem onde destacar).
 
 Ou seja: não é possível publicar uma ferramenta que não siga a R1–R5 por distração.
 Rodar manualmente a qualquer momento:
@@ -248,6 +251,42 @@ completa em `docs/SUBFERRAMENTA-PING.md`; fonte em `Services/IpPing.cs`.
 
 Provas: `--ping <ip>` (ICMP real e timeout), `--ping-sim` (debounce, cancelamento e trava de 100 sem
 tocar na rede) e `--check-tools` (declaração no manifesto).
+
+## R15 — Configuração incompleta não abre a ferramenta (CFG-007)
+
+Ferramenta que **não funciona sem um dado desta máquina** declara esse dado no manifesto e o HUB
+fecha a porta antes de abrir:
+
+```json
+"requiredConfig": [
+  { "key": "vsc-log.vscs", "section": "Servidores do VSC" }
+]
+```
+
+| Campo | O que é |
+|---|---|
+| `key` | chave do `config.local.json` que precisa ter valor |
+| `section` | nome da área na página da ferramenta — é o texto da mensagem **e** a chave que o destaque procura na tela (título de bloco ou rótulo de campo) |
+
+Regra (a mesma em qualquer ferramenta, uma implementação só em `Services/ConfigGate.cs` +
+`Views/ConfigGuard.cs`):
+
+1. **nega** a abertura — o painel não abre e o script não executa;
+2. **avisa** o que falta, com o nome da ferramenta e da área;
+3. **redireciona** para Configurações → página da ferramenta;
+4. **destaca** a área (borda na cor de alerta, 3 piscadas, rolando até ela);
+5. **registra** o bloqueio no `hub.log` (ferramenta + chave que faltou + ponto de entrada).
+
+Vale para **todos** os pontos de entrada: card do Início, busca rápida, atalho da ferramenta, menu da
+bandeja e o botão "Abrir painel" da própria página. Abrir a **página** da ferramenta nunca é bloqueada
+— é lá que se preenche. Configuração válida não bloqueia (sem falso positivo), e "sem exigência" é o
+padrão de quem não declara `requiredConfig`.
+
+Exceção declarada: o diagnóstico de linha de comando (`--test`, `--vsc-scan`) **não** passa pela
+trava — é ferramenta de manutenção, não o caminho do analista.
+
+Provas: `--tool-hotkey vsc-log` com a frota vazia (página aberta no bloco destacado + aviso), captura
+por HWND, e `--check-tools` recusando `requiredConfig` sem `section`.
 
 ## Como isso chega às próximas sessões
 

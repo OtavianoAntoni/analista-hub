@@ -284,6 +284,11 @@ saía **branco puro** (6 %→76 % da janela) enquanto o conteúdo ficava travado
 - Manifesto inválido não derruba o app: a ferramenta aparece na lista como
   "Ferramenta com problema" com o motivo e sem botão de executar.
 - Recarrega ao salvar qualquer `.json` na pasta (sem reiniciar).
+- `requiredConfig` (CFG-007, 2.5.1) declara o que precisa estar configurado **nesta máquina** para a
+  ferramenta abrir: `[{ "key": "<chave do config.local.json>", "section": "<área da página>" }]`.
+  Faltando, a abertura é negada, o usuário é levado à página da ferramenta com a área destacada e o
+  bloqueio vai para o `hub.log`. Sem o bloco, nenhuma exigência é feita. Regra completa em
+  `docs/REGRAS-DE-FERRAMENTA.md` R15.
 
 ### 6.2 Área de transferência e digitação
 - Copiar usa o clipboard do Windows (texto). Digitar usa injeção de teclado (Unicode) depois de
@@ -542,6 +547,14 @@ O pacote é um `.zip` com a pasta portátil na raiz. Fluxo:
 3. extrai em `…\<versao>\payload` e confere que existe `AnalistaHub.exe`;
 4. grava `apply-update.cmd` e reabre o app por ele; o app atual se encerra.
 
+**Automático até o fim (UPD-006, 2.5.1).** Terminado o download, a instalação começa sozinha — não há
+passo manual entre "baixou" e "vai reiniciar" (`SettingsService.AutoInstallUpdate`, ligado por padrão;
+desligar devolve o botão "Instalar e reiniciar"). O estado passa por `checking → downloading →
+verifying → ready → installing → restarting`, e **cada transição** é registrada no `hub.log`
+(`update: <anterior> → <novo>`), junto com a etapa de download em curso (`baixando`, `conferindo`,
+`extraindo`). Falha em qualquer etapa termina em `Failed` com mensagem na tela e o botão em
+"Tentar novamente" — nunca fica preso em 100%.
+
 O script espera o processo sair, renomeia a pasta atual para `AnalistaHub.old`, move o payload para
 o lugar, inicia o app novo e **confirma que ele subiu** (até 60 s). Se não subiu, apaga a pasta nova,
 devolve a antiga, reabre e apaga o pacote. Se outro processo estiver com a pasta aberta (renomear
@@ -624,7 +637,15 @@ se alguma ferramenta violar as regras de `docs/REGRAS-DE-FERRAMENTA.md`:
 
 - manifesto inválido ou script inexistente;
 - `trigger` presente no manifesto (conceito removido no 2.2.1);
-- credenciais declaradas sem campos.
+- credenciais declaradas sem campos;
+- `requiredConfig` sem `key` ou sem `section` (CFG-007, 2.5.1).
+
+Além do catálogo, o `publish.ps1` roda dois gates de artefato:
+
+- **ícone embutido** (`build/check-icon.ps1`, PKG-001);
+- **canal de atualização presente** (`--update-channels` no exe publicado, UPD-007): a 2.5.0-beta saiu
+  de um build anterior ao 2.4.2 e o pacote beta chegou sem a seleção de canal — agora a publicação
+  falha se o binário não responder pela cadeia de canais.
 
 Rodar a qualquer momento: `build\check-tools.ps1` ou `AnalistaHub.exe --check-tools`
 (exit 0 = ok, exit 1 = problema, com a lista em JSON).

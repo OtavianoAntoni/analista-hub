@@ -32,6 +32,15 @@ O modo **não** muda nada no build de produção: é ligado só pela variável d
 python <skill desktop-ui-verification>/scripts/printwindow.py "Analista Hub (teste)" saida.png
 ```
 
+Atalho que encadeia encerrar → subir → esperar → capturar (`build/capturar-teste.py`), sempre matando
+**só** a instância de `bin\Debug` (a do dono roda de `dist\`):
+
+```bash
+python build/capturar-teste.py "Analista Hub (teste)" evidence/cfg007.png 2600 -- --page home --tool-hotkey vsc-log
+```
+
+O que vem depois de `--` são as flags do app (as da tabela abaixo).
+
 - `PrintWindow(hwnd, PW_RENDERFULLCONTENT)` desenha a janela no nosso DC: funciona com a janela
   coberta **e fora da tela**, sem `SetForegroundWindow`.
 - A saída traz `WxH cores=N`. `1–3` cores = branco/vazio; centenas = renderizado. **Nunca** julgue por
@@ -52,7 +61,11 @@ o analista. Use as flags de estado, que rodam depois do primeiro frame:
 | `--extras on\|off` | liga/desliga os "comentários extras" (CFG-005) **antes** de montar a página |
 | `--scroll <px>` | rola a página antes da captura (as páginas de ferramenta são mais altas que a janela) |
 | `--sse [termo]` | painel da Consulta SSE, opcionalmente com o termo já digitado |
-| `--preview-toast` | aviso flutuante de exemplo |
+| `--preview-toast` | aviso flutuante de exemplo (cartão de resultado) |
+| `--preview-update-toast` | aviso de atualização de exemplo (UPD-008: sem a legenda "fixo…") |
+| `--tool-hotkey <id>` | dispara o atalho da ferramenta pelo caminho de produção — é o que prova bloqueio/redirect do CFG-007 com configuração vazia |
+| `--vsc-panel` | abre a janela do VSC Log pelo `ToolPanels.Open` (prova o cabeçalho, VSC-002) |
+| `--update-flow` | roda o fluxo de atualização como a tela o faz |
 
 `--extras` é aplicado antes da janela existir: a página é construída na criação, então mudar o estado
 depois não redesenharia nada. Duas flags no script (`-Flags '--extras,on'`) chegam como **uma** string

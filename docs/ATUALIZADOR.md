@@ -1,12 +1,13 @@
 # Atualizador — canais, diagnóstico e publicação
 
-Doc de referência do canal de atualização depois do patch **2.4.2 (UPD-004 / UPD-005)**. O
+Doc de referência do canal de atualização depois do patch **2.5.1-beta (UPD-006 / UPD-007)**. O
 comportamento normativo está em `SPEC.md` §7.2; aqui ficam o procedimento e o diagnóstico.
 
 ## 1. Como o app consulta
 
-Cada canal é uma URL de **manifesto** (`latest.json`). A cadeia é tentada em ordem e o primeiro que
-resolver a release vale (UPD-002):
+Cada canal é uma URL de **manifesto** (`latest.json`). A cadeia é tentada **em ordem**: o GitHub é o
+primário e o GitLab só entra se o primário falhar (UPD-002) — não é corrida entre os dois, é
+precedência.
 
 | canal escolhido | GitHub (primário) | GitLab (fallback) |
 |---|---|---|
@@ -109,6 +110,55 @@ esperar o canal beta funcionando, publique um beta (tag acima) e confirme:
 curl.exe -s -o NUL -w "%{http_code}`n" https://github.com/<owner>/<repo>/raw/beta/latest.json   # 200
 curl.exe -s -o NUL -w "%{http_code}`n" https://gitlab.com/<grupo>/<repo>/-/raw/beta/latest.json # 200
 ```
+
+
+## 5.1 Instalação automática depois do download (UPD-006)
+
+O fluxo não para em 100%: terminar o download **dispara a instalação e o reinício** (decisão de
+produto do 2.4 — consulta é rápida, reabrir é barato). A preferência é
+`settings.json → AutoInstallUpdate` (ligada por padrão) e tem interruptor em
+Configurações → Atualizações ("Instalar e reiniciar ao terminar o download").
+
+Etapas, todas registradas no `hub.log`:
+
+```
+update: Idle → Checking — Consultando os canais de atualização…
+update: Checking → Downloading — Baixando a versão <x>…
+update: Downloading → Verifying — Conferindo o pacote (SHA-256)…
+update: Verifying → Ready — Versão <x> baixada e conferida. Pode instalar e reiniciar.
+update: pacote pronto — disparando instalação automática
+update: Ready → Installing — Instalando e reiniciando…
+update: reiniciando — o script troca a pasta e reabre o app
+```
+
+Falha em qualquer ponto termina em `Failed` com a mensagem na tela e o botão em "Tentar novamente";
+o estado guarda versão e canal para a nova tentativa. Nada fica "preso em 100%".
+
+Diagnóstico do fluxo inteiro, sem interface e sem trocar a pasta do programa:
+
+```
+AnalistaHub.exe --update-flow
+```
+
+Rodando da pasta de build a instalação é recusada de propósito (`não se aplica rodando de pasta de
+build`), então o comando prova o caminho automático — consulta, download, conferência, "pronto" e o
+disparo da instalação — sem tocar em `dist\AnalistaHub`.
+
+## 5.2 O pacote publicado não pode sair sem o canal (UPD-007)
+
+A `2.5.0-beta` chegou ao beta **sem** a seleção de canal: o zip foi gerado a partir de um build anterior
+ao merge do 2.4.2 (o binário publicado não tinha `updater.channel` nem `--update-channels`). Não era
+regressão de código — era artefato velho.
+
+Por isso `build/publish.ps1` agora roda, depois do gate de catálogo:
+
+```
+AnalistaHub.exe --update-channels   # exit 0 e a lista "canais" no JSON
+```
+
+Se o binário publicado não responder por essa cadeia, a publicação **falha**. Antes de publicar um
+beta, confira também a versão do pacote com `AnalistaHub.exe --version` — `dist\` pode conter build de
+outra árvore de trabalho.
 
 ## 6. Prova automatizada
 

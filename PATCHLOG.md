@@ -3,6 +3,83 @@
 > Formato: o resumo conta o que mudou para quem usa; o detalhamento fica separado por
 > **Adicionados**, **Corrigido** e **Removidos**. Cada item diz como foi verificado.
 
+## 2.5.1 — 04/12/2026
+
+**Resumo.** Fecha o ciclo do 2.5: (1) **atualização que chega ao fim sozinha** — o download a 100%
+instala e reinicia, e cada etapa vai para o log; (2) **beta com seleção de canal**, que a 2.5.0-beta
+perdeu por sair de um build antigo; (3) **servidores do VSC por linha**, sem exigir rótulo; (4)
+**ferramenta com configuração incompleta não abre** — nega, leva à área que falta e destaca.
+
+### Adicionados
+
+- **CFG-007 — configuração incompleta não abre a ferramenta.** O manifesto declara `requiredConfig`
+  (`key` do `config.local.json` + `section` da página) e o HUB, em qualquer ponto de entrada (card do
+  Início, busca rápida, atalho, menu da bandeja, botão "Abrir painel"), nega a abertura, avisa o que
+  falta, redireciona para a página da ferramenta e destaca a área (borda de alerta, 3 piscadas,
+  rolando até ela). O bloqueio fica no `hub.log` com ferramenta + chave + origem.
+  Declarado em `vsc-log` (key `vsc-log.vscs`, área "Servidores do VSC") e em `mkt-serial` (key
+  `mkt-serial.host`, área "Servidor do inventário (IP ou host)").
+  **Convenção de ID:** o `consulta-sn` citado no pedido é o `mkt-serial` (nome na UI: "Consulta SN") —
+  não existe ferramenta com id `consulta-sn`.
+  Verificado com `--tool-hotkey vsc-log` e `--tool-hotkey mkt-serial` em modo de teste: toast
+  "Configuração incompleta", página da ferramenta aberta e captura por HWND mostrando o bloco/campo com
+  a borda destacada; com a frota preenchida o painel abre normalmente (sem falso positivo).
+- **Preferência "Instalar e reiniciar ao terminar o download"** (Configurações → Atualizações,
+  `settings.json` → `AutoInstallUpdate`, ligada por padrão). Desligar devolve o passo manual.
+- **`--vsc-servers "<texto>"`** — valida o texto do editor de servidores sem abrir a interface
+  (aceita o texto por argumento ou STDIN) e imprime os itens normalizados e **todas** as linhas com
+  problema. Mesmo parser do botão "Salvar servidores".
+- **`--update-flow`** — roda o fluxo de atualização inteiro sem interface e imprime a sequência de
+  estágios. Rodando da pasta de build a instalação é recusada de propósito, o que permite provar o
+  caminho automático sem trocar a pasta do programa.
+- **Gate de publicação do canal de atualização** (UPD-007): `build/publish.ps1` roda
+  `--update-channels` no exe publicado e aborta se o binário não responder pela cadeia de canais.
+
+### Corrigido
+
+- **UPD-006 — "Instalar e reiniciar" não executava (o app ficava em 100%).** O fluxo parava em
+  `Ready` e esperava o clique. Agora o fim do download dispara a instalação sozinho; existe a etapa
+  `Verifying` (SHA-256 + extração) no lugar do "Baixando 100%"; **cada transição** de estado é
+  registrada no log (`update: Ready → Installing — …`), com a etapa de download em curso (`baixando`,
+  `conferindo`, `extraindo`); falha em qualquer ponto vira `Failed` com mensagem na tela, versão e canal
+  preservados e o botão em "Tentar novamente".
+  Verificado com `--update-flow` e canal local de teste (manifesto + zip em pasta): estágios
+  `checking → downloading → verifying → ready → installing → failed`, com o log registrando cada um e a
+  falha exibindo "Atualização automática não se aplica rodando de pasta de build" — o disparo
+  automático aconteceu sem nenhum clique.
+- **UPD-007 — canal beta sem seleção de canal (regressão de UPD-004).** Causa raiz provada: o pacote
+  `2.5.0-beta.2` foi gerado de um build **anterior ao merge do 2.4.2** — o `AnalistaHub.dll` publicado
+  (`2.5.0+1d9d2fe`) não contém `updater.channel`, `--update-channels` nem os textos "Branch de
+  atualização"/"Canal em uso", que estão no código atual. Não era código faltando: era artefato velho.
+  Provado por varredura de strings no DLL de `dist/AnalistaHub` e de `dist/staging-2.5.0`, e por
+  captura por HWND da tela atual (Configurações → Atualizações com "Branch de atualização" em `main`).
+  Correção de processo: gate no `publish.ps1` (acima) para a publicação falhar em vez de publicar um
+  binário sem o canal.
+- **VSC-001 — múltiplos servidores davam erro.** O editor exigia `RÓTULO|endereço` e recusava a linha
+  com só o endereço, embora a leitura da frota (`VscLog.Fleet`) sempre tenha aceitado endereço sem
+  rótulo — por isso o relato "aceita apenas 1 servidor, a quebra de linha não é respeitada". Agora
+  `endereço[:porta]` também vale (o próprio endereço vira o rótulo), e a validação devolve **todas** as
+  linhas com problema de uma vez. Verificado por `--vsc-servers` com: duas linhas sem rótulo (2
+  servidores, antes era erro), rótulo+teto+DDDs, duas linhas inválidas (2 mensagens, `ok: false`) e
+  texto vazio (0 servidores).
+- **VSC-002 — cabeçalho da janela do VSC.** Saíram o ícone e o nome do cabeçalho; ficam a frase do que
+  o painel faz e, à direita, estado e arquivo. O título do Windows (barra de tarefas/Alt+Tab) continua
+  "Analista Hub — VSC Log Monitor" — é como o usuário acha a janela; decisão registrada em
+  `docs/FERRAMENTA-VSC-LOG.md`. Verificado por captura de HWND com `--vsc-panel`.
+
+### Removidos
+
+- **UPD-008 — texto "fixo — feche quando quiser" do aviso de atualização.** A legenda do rodapé sai de
+  cena no cartão de atualização (não fica linha vazia); o cartão de resultado mantém a legenda e o
+  "Manter aberto". Verificado por captura do aviso de exemplo (`--preview-update-toast`).
+- **Rodapé cortado no aviso flutuante.** `ResizeToContent` media antes de o layout assentar e a janela
+  saía ~20 px menor que o conteúdo (o botão "Baixar" ficava fora). Agora mede com `UpdateLayout()`
+  antes; verificado na mesma captura, com o rodapé inteiro visível.
+
+### Nota de canal
+
+Versão de teste: publicada como pré-release no canal `beta`. O canal `main` continua na 2.4.2.
+
 ## 2.5.0 — 04/12/2026
 
 **Resumo.** Duas frentes: (1) **VSC Log Monitor**, ferramenta com painel próprio que acompanha o log
