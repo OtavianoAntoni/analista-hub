@@ -74,6 +74,14 @@ public static class CredentialStore
 
             if (fields.Count == 0) _cache.Remove(toolId);
             Save();
+
+            // AUTH-001: a credencial passa a ter um carimbo de origem. Enquanto não houver validação
+            // aceita pelo servidor, é este instante que conta para o prazo de 150 dias.
+            if (!string.IsNullOrEmpty(value))
+            {
+                SettingsService.Current.CredentialSavedAt[toolId] = DateTime.Now.ToString("o");
+                SettingsService.Save();
+            }
         }
     }
 

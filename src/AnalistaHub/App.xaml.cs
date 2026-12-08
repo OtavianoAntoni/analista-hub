@@ -27,27 +27,32 @@ public partial class App : Application
     private static Window? _keeper;
 
     /// <summary>
-    /// Timers dos diagnósticos de linha de comando (`--hud`, `--fill`, `--cycle`, `--submit`).
-    /// Precisam de referência forte: um DispatcherQueueTimer guardado só numa variável local pode ser
-    /// recolhido pelo GC antes do Tick — foi o que fez o `--submit` (3800 ms) não disparar em parte
-    /// das execuções, deixando a prova do SQ-004 dependente da sorte.
+    /// Timers dos diagnósticos de linha de comando (`--hud`, `--fill`, `--cycle`, `--submit`, rolagem).
+    /// Precisam de referência FORTE: um Timer do ThreadPool guardado só numa variável local é recolhido
+    /// pelo GC antes de disparar — foi o que fez `--submit`, `--hud` e `--fill` não fazerem nada, sem
+    /// erro nenhum, e a prova do SQ-004 depender da sorte.
     /// </summary>
-    private static readonly List<Microsoft.UI.Dispatching.DispatcherQueueTimer> DiagnosticTimers = new();
+    private static readonly List<System.Threading.Timer> DiagnosticTimers = new();
 
     private static void After(int milliseconds, Action action)
     {
         if (MainWin is null) return;
 
-        var timer = MainWin.DispatcherQueue.CreateTimer();
-        timer.Interval = TimeSpan.FromMilliseconds(milliseconds);
-        timer.IsRepeating = false;
-        timer.Tick += (_, _) =>
+        // ThreadPool + TryEnqueue, NÃO DispatcherQueueTimer: o timer criado dentro do OnLaunched não
+        // dispara nesta build (descoberto no UPD-009 — `--scroll`, `--hud` e `--fill` não faziam
+        // nada, sem erro nenhum). TryEnqueue é o primitivo que o resto do app usa e funciona.
+        System.Threading.Timer? timer = null;
+        timer = new System.Threading.Timer(_ =>
         {
-            DiagnosticTimers.Remove(timer);
-            action();
-        };
-        DiagnosticTimers.Add(timer);
-        timer.Start();
+            lock (DiagnosticTimers) DiagnosticTimers.Remove(timer!);
+            MainWin?.DispatcherQueue.TryEnqueue(() =>
+            {
+                try { action(); }
+                catch (Exception ex) { AppPaths.Log("diagnóstico: ação agendada falhou — " + ex.Message); }
+            });
+        }, null, milliseconds, Timeout.Infinite);
+
+        lock (DiagnosticTimers) DiagnosticTimers.Add(timer);
     }
 
     public App()
@@ -215,6 +220,12 @@ public partial class App : Application
             Tray.MenuProvider = BuildTrayMenu;
         }
 
+        // PKG-005: script ausente na abertura é o sintoma do antivírus. Registra a hora e o motivo;
+        // o relatório completo só é gerado por gesto do usuário (bandeja ou página da ferramenta).
+        if (Diagnostico.PrecisaDeDiagnostico(out var motivoDiagnostico))
+            AppPaths.Log("diagnostico: ferramenta com problema na abertura — " + motivoDiagnostico +
+                         " · menu da bandeja: \"Gerar diagnóstico de ambiente\"");
+
         // Verificação de UI (docs/MODO-DE-TESTE.md): --extras já foi aplicado antes de montar a janela.
         var pageIndex = Array.IndexOf(cliArgs, "--page");
         if (pageIndex >= 0 && pageIndex + 1 < cliArgs.Length)
@@ -225,11 +236,55 @@ public partial class App : Application
         if (scrollIndex >= 0 && scrollIndex + 1 < cliArgs.Length &&
             double.TryParse(cliArgs[scrollIndex + 1], out var deslocamento))
         {
-            var scrollTimer = MainWin.DispatcherQueue.CreateTimer();
-            scrollTimer.Interval = TimeSpan.FromMilliseconds(900);
-            scrollTimer.IsRepeating = false;
-            scrollTimer.Tick += (_, _) => MainWin.ScrollTo(deslocamento);
-            scrollTimer.Start();
+            After(900, () =>
+            {
+                MainWin.ScrollTo(deslocamento);
+                AppPaths.Log($"modo de teste: --scroll {deslocamento:0.#}");
+            });
+        }
+
+        // UPD-009: prova que trocar de canal não move o scroll. Roda o MESMO caminho do gesto do
+        // usuário (mudar a seleção do combo), mede o deslocamento antes e depois e grava num JSON.
+        // Só em modo de teste: sem ANALISTAHUB_TESTE=1 a flag é ignorada.
+        var branchIndex = Array.IndexOf(cliArgs, "--switch-branch");
+        if (AppPaths.ModoDeTeste && branchIndex >= 0 && branchIndex + 1 < cliArgs.Length)
+        {
+            var canalAlvo = cliArgs[branchIndex + 1];
+            var dumpIndex = Array.IndexOf(cliArgs, "--dump-scroll");
+            var arquivo = dumpIndex >= 0 && dumpIndex + 1 < cliArgs.Length ? cliArgs[dumpIndex + 1] : "";
+            AppPaths.Log($"upd-009: agendado — canal alvo {canalAlvo}, arquivo {(arquivo.Length > 0 ? arquivo : "(nenhum)")}");
+
+            // ThreadPool + TryEnqueue: o DispatcherQueueTimer criado no OnLaunched (como o do --scroll)
+            // não dispara nesta build. TryEnqueue é o primitivo que o resto do app usa e funciona.
+            After(1500, () =>
+            {
+                var antes = MainWin.ScrollOffset;
+                var canalAntes = MainWin.CanalEfetivo;
+                MainWin.TrocarCanalComoUsuario(canalAlvo);
+
+                After(700, () =>
+                {
+                    var depois = MainWin.ScrollOffset;
+                    var canalDepois = MainWin.CanalEfetivo;
+                    AppPaths.Log($"upd-009: scroll {antes:0.#} → {depois:0.#} · canal {canalAntes} → {canalDepois}");
+                    if (!string.IsNullOrWhiteSpace(arquivo))
+                    {
+                        try
+                        {
+                            var json = System.Text.Json.JsonSerializer.Serialize(new
+                            {
+                                canal_antes = canalAntes,
+                                canal_depois = canalDepois,
+                                scroll_antes = Math.Round(antes, 1),
+                                scroll_depois = Math.Round(depois, 1),
+                                preservado = Math.Abs(antes - depois) < 1.0
+                            }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                            System.IO.File.WriteAllText(arquivo, json);
+                        }
+                        catch (Exception ex) { AppPaths.Log("upd-009: não consegui gravar " + arquivo + " — " + ex.Message); }
+                    }
+                });
+            });
         }
 
         // usado em teste e por atalho direto: abre a Consulta SSE já com um termo digitado
@@ -438,16 +493,8 @@ public partial class App : Application
         if (string.Equals(Settings.PublicChangelogSeenVersion, versaoAtual, StringComparison.OrdinalIgnoreCase))
             return;
 
-        var timer = MainWin.DispatcherQueue.CreateTimer();
-        timer.Interval = TimeSpan.FromSeconds(2.5);   // a janela precisa assentar antes de abrir diálogo
-        timer.IsRepeating = false;
-        timer.Tick += (_, _) =>
-        {
-            try { MainWin?.ShowPublicWhatsNew(); }
-            catch (Exception ex) { AppPaths.Log("whatsNew automático: " + ex.Message); }
-        };
-        timer.Start();
-        DiagnosticTimers.Add(timer);   // referência forte: timer local pode ser recolhido antes do Tick
+        // a janela precisa assentar antes de abrir diálogo (2,5 s), pelo mesmo caminho dos diagnósticos
+        After(2500, () => MainWin?.ShowPublicWhatsNew());
     }
 
     /// <summary>
@@ -576,6 +623,8 @@ public partial class App : Application
             ShowMainWindow();
             MainWin?.CheckUpdatesNow();
         }));
+        // TOOL-DIAG-001: sob demanda, pelo mesmo relatório embutido no executável.
+        items.Add(TrayMenuItem.Command("Gerar diagnóstico de ambiente…", GerarDiagnosticoAbrindo));
         items.Add(TrayMenuItem.Separator());
         items.Add(TrayMenuItem.Command("Fechar aplicativo", ExitApp));
 
@@ -586,6 +635,29 @@ public partial class App : Application
     {
         ShowMainWindow();
         MainWin?.NavigateTo(toolId);
+    }
+
+    /// <summary>
+    /// TOOL-DIAG-001: gera o relatório de ambiente e abre no bloco de notas. Só é chamado por gesto
+    /// do usuário (menu da bandeja ou botão na página da ferramenta) — nunca em segundo plano.
+    /// </summary>
+    public static void GerarDiagnosticoAbrindo()
+    {
+        try
+        {
+            var (texto, _) = Diagnostico.Gerar();
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "notepad.exe",
+                Arguments = "\"" + texto + "\"",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log("diagnostico: falhou — " + ex.Message);
+            MainWin?.SetHotkeyWarning("Não consegui gerar o diagnóstico: " + ex.Message);
+        }
     }
 
     /// <summary>Tooltip do ícone refletindo a preferência do clique esquerdo (CFG-004).</summary>

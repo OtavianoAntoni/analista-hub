@@ -79,6 +79,15 @@ public static class ToolRunner
                 ToolCatalog.DicaScriptAusente(),
                 "", "", -1, sw.Elapsed, false);
 
+        // AUTH-001: credencial vencida bloqueia a ferramenta até reautenticar. Fica aqui porque este
+        // é o caminho único de execução (busca rápida, Início, atalho, painel) — bloquear em cada
+        // chamador deixaria um caminho aberto.
+        if (CredentialAge.Expired(tool) is { } vencida)
+            return new RunResult(false, "",
+                $"{vencida.Reason} — {vencida.Detail}\n" +
+                $"Abra a página da ferramenta e salve a senha de novo para renovar a validade.",
+                "", "", -1, sw.Elapsed, false);
+
         // Configuração da máquina incompleta: recusar com a CAUSA é melhor do que rodar e devolver
         // "erro de comunicação" (NET-003). Acontece quando o config.local.json foi apagado ou
         // veio vazio de outra máquina.
@@ -155,6 +164,8 @@ public static class ToolRunner
                         : raw.Trim();
                     return new RunResult(false, "", errorDetail, raw, err, process.ExitCode, sw.Elapsed, false);
                 }
+                // uma execução bem-sucedida prova que o serviço respondeu: alimenta a bolinha (SQ-008)
+                ToolStatusService.MarkRunOk(tool);
                 return new RunResult(true, raw.Trim(), "", raw, err, process.ExitCode, sw.Elapsed, false);
             }
 

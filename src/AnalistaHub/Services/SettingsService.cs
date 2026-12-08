@@ -31,6 +31,22 @@ public sealed class AppSettings
     public Dictionary<string, string> LastInput { get; set; } = new();
     /// <summary>Último resultado conhecido da validação de credencial (id -> "estado|quando|mensagem").</summary>
     public Dictionary<string, string> AuthStatus { get; set; } = new();
+    /// <summary>
+    /// Último veredito de COMUNICAÇÃO por ferramenta (SQ-008): <c>"ok|quando"</c> ou
+    /// <c>"unreachable|quando"</c>. Fica guardado porque a checagem é sob demanda — sem isto a
+    /// bolinha voltaria a cinza a cada abertura.
+    /// </summary>
+    public Dictionary<string, string> ToolNetStatus { get; set; } = new();
+    /// <summary>
+    /// AUTH-001: instante em que a credencial de cada ferramenta passou a valer (validação aceita pelo
+    /// servidor, ou gravação quando nunca foi validada). É a origem do prazo de 150 dias.
+    /// </summary>
+    public Dictionary<string, string> CredentialSavedAt { get; set; } = new();
+    /// <summary>
+    /// AUTH-001: maior instante já observado nesta instalação. Comparar o prazo com ele impede que
+    /// atrasar o relógio da máquina devolva dias de credencial.
+    /// </summary>
+    public string ClockHighWaterUtc { get; set; } = "";
     /// <summary>Última página aberta (id da ferramenta ou "home"/"settings"), para reabrir onde parou.</summary>
     public string LastPage { get; set; } = "home";
     /// <summary>Painel da Consulta SSE: mostra NM/OLT/VPN? (botão de alternância "NMs").</summary>
@@ -78,6 +94,12 @@ public sealed class AppSettings
     // ---- atualizações ----
     /// <summary>Procurar atualização sozinho, no máximo uma vez por dia.</summary>
     public bool AutoCheckUpdates { get; set; } = true;
+    /// <summary>
+    /// UPD-006: o fim do download dispara a instalação e o reinício sozinhos (padrão do 2.4 —
+    /// consulta é rápida, reabrir é barato). Desligado, o usuário instala pelo botão. Vem do beta
+    /// (commit afbdc30) por backport seletivo: o 2.4.3 não carrega o resto do 2.5.1.
+    /// </summary>
+    public bool AutoInstallUpdate { get; set; } = true;
     /// <summary>ISO-8601 UTC da última verificação (inclusive a automática).</summary>
     public string LastUpdateCheckUtc { get; set; } = "";
     /// <summary>Canal alternativo; vazio = releases do repositório oficial.</summary>

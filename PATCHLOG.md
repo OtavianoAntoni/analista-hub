@@ -3,6 +3,68 @@
 > Formato: o resumo conta o que mudou para quem usa; o detalhamento fica separado por
 > **Adicionados**, **Corrigido** e **Removidos**. Cada item diz como foi verificado.
 
+## 2.4.3 — 08/12/2026
+
+**Resumo.** Quatro frentes: (1) a **bolinha de estado** de cada ferramenta virou fonte única, clicável
+e com motivo escrito — e a Consulta SSE passou a avisar quando falta a tabela de NMs; (2) **credencial
+expira em 150 dias**, com aviso 21 dias antes em três lugares e bloqueio da ferramenta no vencimento;
+(3) o **"Instalar e reiniciar" automático** do canal beta (UPD-006) chegou ao `main`, e trocar de canal
+deixou de jogar a página para o topo; (4) **diagnóstico de ambiente embutido no executável**, sem `.ps1`
+solto para o antivírus quarentenar.
+
+### Corrigido
+
+- **UPD-009 — a janela rolava para o topo ao trocar de canal.** A troca chamava o render da página
+  inteira, que zera o scroll (`RenderSelectedPage` → `ContentScroll.ChangeView(null, 0, null)`); agora só
+  os dois rótulos do canal são repintados no lugar, preservando posição do scroll e o foco no combo.
+  Verificado por `--switch-branch` + `--dump-scroll`: `scroll 600 → 600`, canal `main → beta`.
+- **UPD-010 — `UPD-006` não existia no `main`.** Backport seletivo do commit `afbdc30` (beta): etapa
+  `Verifying`, log de cada transição no `hub.log`, `AutoInstallUpdate` (padrão ligado) com interruptor em
+  Configurações → Atualizações, `Failed` preservando versão e canal, recusa de canal HTTP puro e escape
+  de `%` nos caminhos do `.cmd` de troca de pasta. Verificado por `--update-flow`
+  (`checking → downloading → verifying → ready → installing → failed` de pasta de build, com motivo) e
+  pelo interruptor desligado parando em `ready`. `CFG-007` e `VSC-00x` do 2.5.1 **não** entraram.
+- **Comunicação não pisca mais de cinza para vermelho a cada abertura.** O veredito de rede fica
+  guardado por ferramenta; abrir a tela não dispara TCP nenhum.
+
+### Adicionados
+
+- **SQ-008 / HOME-002 — estado da ferramenta numa fonte só.** `Services/ToolStatusService`: camada local
+  instantânea (manifesto quebrado, script/base ausente, tabela NM faltando, credencial
+  incompleta/recusada/vencida) + veredito de comunicação guardado. A bolinha virou **botão**: clicar mede
+  a comunicação agora, abre a página da ferramenta e destaca o bloco que precisa de ajuste. Na busca
+  rápida a linha ganhou o indicador e a descrição breve do problema.
+- **AUTH-001 — credencial expira em 150 dias.** `Services/CredentialAge`: aviso a partir de 21 dias
+  ("As credenciais de <ferramenta> expiram em X … tenha em mãos suas credenciais para a próxima
+  autenticação") na página Início, na primeira seção da ferramenta e na busca rápida; no vencimento a
+  execução é **bloqueada** no `ToolRunner`. O relógio é o da última validação aceita pelo servidor; um
+  "relógio alto" impede que atrasar o relógio da máquina devolva dias. Verificado por
+  `build/test-credential-age.py` (11 casos, incl. relógio atrasado).
+- **TOOL-DIAG-001 — `--diagnostico` (relatório de ambiente no executável).** Lista fechada de nove
+  checagens (pastas de ferramentas e permissão de escrita, manifesto/script por ferramenta, assinatura de
+  cada `.ps1` sem o titular, política de execução do PowerShell pelo registro, estado das ferramentas,
+  log do instalador, avisos estruturais). Nada de usuário, máquina, credencial, IP ou conteúdo de
+  `config.local.json`; caminhos saem mascarados. Dispara pelo menu do ícone da bandeja e pelo bloco de
+  erro da ferramenta; na abertura, o `hub.log` registra a hora em que uma ferramenta apareceu quebrada.
+- **`--tool-status [id]`** — o mesmo estado da bolinha, em JSON, para diagnóstico sem interface.
+- **`build/uia-dump.ps1`** — lê a árvore de automação de uma instância de teste. Existe porque captura
+  por `PrintWindow` volta branca quando a janela cai em monitor com DPI 125%.
+
+### Corrigido (ferramentas de verificação)
+
+- **`--scroll`, `--hud`, `--fill` e `--submit` não faziam nada.** O agendador `After()` usava
+  `DispatcherQueueTimer` criado dentro do `OnLaunched`, que não dispara — as provas "abaixo da dobra" e o
+  preenchimento da HUD vinham falhando em silêncio. Agora usa ThreadPool + `TryEnqueue` com referência
+  forte, e `--scroll` registra no log quando aplica.
+
+### Documentação
+
+- `docs/distribution/antivirus.md` — o que fazer quando o `.ps1` desaparece (sintoma, o que o app já faz,
+  whitelist por certificado no KSC/KSN, e o que ficou fora por decisão de produto).
+- `docs/troubleshooting.md` §1.1 — `--diagnostico`: onde dispara, o que coleta e o que não coleta.
+- `docs/REGRAS-DE-FERRAMENTA.md` R5 — a bolinha agora é clicável e ganhou os estados de tabela NM e
+  credencial vencida.
+
 ## 2.4.2 — 04/12/2026
 
 **Resumo.** Correção do canal de atualização (UPD-004 / UPD-005): a troca de canal `main` ↔ `beta` não

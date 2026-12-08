@@ -156,7 +156,12 @@ public static class CredentialValidator
 
     private static AuthResult Finish(string toolId, AuthResult result)
     {
+        // AUTH-001: validação aceita é o carimbo que vale — é o instante do SERVIDOR confirmando a
+        // credencial, não o do usuário digitando. É ele que renova os 150 dias.
+        if (result.State == AuthState.Ok) CredentialAge.Renovar(toolId);
+
         Remember(toolId, result);
+        ToolStatusService.Notify(toolId);
         return result;
     }
 

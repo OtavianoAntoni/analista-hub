@@ -26,8 +26,9 @@ public static class Cli
     public static bool IsCliInvocation(string[] args) =>
         args.Length > 0 && args[0] is "--list-tools" or "--test" or "--probe" or "--version" or "--help"
             or "--set-cred" or "--clear-cred" or "--set-trigger" or "--validate-cred" or "--check-tools"
-            or "--try-hotkey" or "--whatsnew" or "--hotkeys" or "--ping" or "--ping-sim"
-            or "--check-update" or "--download-update" or "--apply-update"
+            or "--try-hotkey" or "--whatsnew" or "--hotkeys" or "--ping" or "--ping-sim" or "--tool-status"
+            or "--diagnostico"
+            or "--check-update" or "--download-update" or "--apply-update" or "--update-flow"
             or "--update-channels" or "--set-channel"
             or "--set-rede-path" or "--sign-tools" or "--validate-rede" or "--import-rede" or "--search-sse";
 
@@ -459,6 +460,60 @@ public static class Cli
                 break;
             }
 
+            case "--diagnostico":
+            {
+                // TOOL-DIAG-001: relatório de ambiente gerado DENTRO do executável (assinado), sem
+                // .ps1 solto — um script que enumera pastas e política de execução é quarentenado.
+                var outIdx = Array.IndexOf(args, "--out");
+                var destino = outIdx >= 0 && outIdx + 1 < args.Length ? args[outIdx + 1] : null;
+
+                var (relatorio, jsonRelatorio) = Diagnostico.Gerar(catalog, destino);
+                output.AppendLine(Json(new { ok = true, relatorio, json = jsonRelatorio }, true));
+                Write(output.ToString());
+                return 0;
+            }
+
+            case "--tool-status":
+            {
+                // SQ-008 / HOME-002 / AUTH-001 sem UI: a MESMA fonte que a bolinha do Início e da
+                // busca rápida usam (ToolStatusService), por ferramenta. Sem rede — a checagem de
+                // comunicação é sob demanda, como na tela.
+                var alvo = args.ElementAtOrDefault(1);
+                var lista = string.IsNullOrWhiteSpace(alvo)
+                    ? catalog.Tools
+                    : catalog.Tools.Where(t => string.Equals(t.Id, alvo, StringComparison.OrdinalIgnoreCase)).ToList();
+
+                if (lista.Count == 0) return Fail(output, $"ferramenta «{alvo}» não encontrada");
+
+                var itens = lista.Select(t =>
+                {
+                    var estado = ToolStatusService.Get(t);
+                    var idade = CredentialAge.Of(t);
+                    return new
+                    {
+                        id = t.Id,
+                        nome = t.Name,
+                        saude = estado.Health.ToString().ToLowerInvariant(),
+                        motivo = estado.Reason,
+                        detalhe = estado.Detail,
+                        quando = estado.When == DateTime.MinValue ? null : estado.When.ToString("o"),
+                        credencial = idade is null ? null : new
+                        {
+                            referencia = idade.Referencia.ToString("o"),
+                            origem = idade.OrigemServidor ? "servidor" : "local",
+                            dias_restantes = idade.DiasRestantes,
+                            vencida = idade.Vencida,
+                            em_aviso = idade.EmAviso
+                        },
+                        aviso = CredentialAge.Aviso(t)
+                    };
+                }).ToList();
+
+                output.AppendLine(Json(new { ok = true, ferramentas = itens }, true));
+                Write(output.ToString());
+                return 0;
+            }
+
             case "--list-tools":
             {
                 var tools = catalog.Tools.Select(t => new
@@ -741,6 +796,40 @@ public static class Cli
                 }, true));
                 Write(output.ToString());
                 return 0;
+            }
+
+            case "--update-flow":
+            {
+                // UPD-006: prova o fluxo inteiro como a tela faz — consulta → download → conferência →
+                // "pronto" → instalação automática. Rodando da pasta de build a instalação é recusada
+                // de propósito ("não se aplica rodando de pasta de build"), então este diagnóstico
+                // mostra a instalação automática ser disparada sem trocar a pasta do programa.
+                var estagios = new List<string>();
+                void Coletar(UpdateState s)
+                {
+                    var nome = s.Stage.ToString().ToLowerInvariant();
+                    if (estagios.Count == 0 || estagios[^1] != nome) estagios.Add(nome);
+                }
+
+                UpdateFlow.Changed += Coletar;
+                try
+                {
+                    var final = Task.Run(() => UpdateFlow.StartAsync()).GetAwaiter().GetResult();
+                    output.AppendLine(Json(new
+                    {
+                        estagio = final.Stage.ToString().ToLowerInvariant(),
+                        estagios,
+                        mensagem = final.Message,
+                        versao = final.Version,
+                        canal = final.Channel,
+                        instantaneo = UpdateService.InstallDir,
+                        pasta_de_build = UpdateService.InstallDir.Contains(@"\bin\Debug\", StringComparison.OrdinalIgnoreCase) ||
+                                         UpdateService.InstallDir.Contains(@"\bin\Release\", StringComparison.OrdinalIgnoreCase)
+                    }, true));
+                    Write(output.ToString());
+                    return final.Stage == UpdateStage.Failed ? 1 : 0;
+                }
+                finally { UpdateFlow.Changed -= Coletar; }
             }
 
             case "--apply-update":

@@ -9,6 +9,8 @@ public enum UpdateStage
     Idle,
     Checking,
     Downloading,
+    /// <summary>Pacote em disco sendo conferido (SHA-256) e extraído — UPD-006: etapa própria no log.</summary>
+    Verifying,
     /// <summary>Pacote baixado E conferido — o botão passa a "Instalar".</summary>
     Ready,
     Installing,
@@ -25,7 +27,8 @@ public enum UpdateStage
 public sealed record UpdateState(UpdateStage Stage, string Message, double Fraction = 0,
     string? Version = null, string? Channel = null)
 {
-    public bool Busy => Stage is UpdateStage.Checking or UpdateStage.Downloading or UpdateStage.Installing;
+    public bool Busy => Stage is UpdateStage.Checking or UpdateStage.Downloading or
+                        UpdateStage.Verifying or UpdateStage.Installing;
     public bool CanInstall => Stage == UpdateStage.Ready;
     /// <summary>O botão precisa pedir confirmação explícita antes de rebaixar.</summary>
     public bool NeedsDowngradeConfirmation => Stage == UpdateStage.Downgrade;
@@ -51,7 +54,14 @@ public static class UpdateFlow
 
     private static void Set(UpdateState state)
     {
+        var anterior = Current.Stage;
         Current = state;
+
+        // UPD-006: cada transição de etapa vai para o hub.log, não só a mensagem final. Só a troca
+        // de etapa é registrada — o progresso do download reporta a cada 80 KB e encheria o log.
+        if (anterior != state.Stage)
+            AppPaths.Log($"update: {anterior} → {state.Stage} — {state.Message}");
+
         try { Changed?.Invoke(state); }
         catch (Exception ex) { AppPaths.Log("UpdateFlow.Changed: " + ex.Message); }
     }
@@ -106,14 +116,27 @@ public static class UpdateFlow
             Set(new UpdateState(UpdateStage.Downloading, $"Baixando a versão {version}…", 0, version, check.Channel));
 
             // O Progress<T> publica na thread de quem criou (UI), então o texto aparece enquanto baixa.
-            var progress = new Progress<double>(p => Set(new UpdateState(
-                UpdateStage.Downloading,
-                p < 0.88 ? $"Baixando a versão {version}… {p:P0}" : $"Conferindo e extraindo… {p:P0}",
-                p, version, check.Channel)));
+            // Depois que a etapa vira Verifying (conferência/extração), o progresso não volta a pintar
+            // "baixando": os reports finais (0.9 → 1.0) são do pacote em disco, não da rede.
+            var progress = new Progress<double>(p =>
+            {
+                if (Current.Stage == UpdateStage.Verifying) return;
+                Set(new UpdateState(
+                    UpdateStage.Downloading,
+                    p < 0.88 ? $"Baixando a versão {version}… {p:P0}" : $"Conferindo e extraindo… {p:P0}",
+                    p, version, check.Channel));
+            });
 
             try
             {
-                await UpdateService.DownloadAsync(check, progress);
+                await UpdateService.DownloadAsync(check, progress, onStage: etapa =>
+                {
+                    // "conferindo"/"extraindo" são a etapa Verifying: o pacote já está em disco.
+                    if (etapa is "conferindo" or "extraindo")
+                        Set(new UpdateState(UpdateStage.Verifying,
+                            etapa == "conferindo" ? "Conferindo o pacote (SHA-256)…" : "Extraindo o pacote…",
+                            0.95, version, check.Channel));
+                });
             }
             catch (Exception ex)
             {
@@ -127,6 +150,18 @@ public static class UpdateFlow
             Set(new UpdateState(UpdateStage.Ready,
                 $"Versão {version} baixada e conferida. Pode instalar e reiniciar.",
                 1, version, check.Channel));
+
+            // UPD-006: download a 100% instala sozinho — é a decisão de produto do 2.4 (instalar e
+            // reiniciar sem confirmação: consultas são rápidas, reabrir é barato). Quando a instalação
+            // não pode ser aplicada (pasta de build, pasta sem escrita, arquivo travado), o estado vai
+            // para Failed com o motivo e o botão vira "Tentar novamente" — nunca fica preso em 100%.
+            if (SettingsService.Current.AutoInstallUpdate)
+            {
+                AppPaths.Log("update: pacote pronto — disparando instalação automática");
+                InstallAndRestart(out var erro);
+                if (erro.Length > 0) AppPaths.Log("update: instalação automática não aplicou — " + erro);
+            }
+
             return Current;
         }
         finally
@@ -150,13 +185,16 @@ public static class UpdateFlow
         }
 
         Set(Current with { Stage = UpdateStage.Installing, Message = "Instalando e reiniciando…" });
+        AppPaths.Log($"update: instalando — pacote {payload}");
         if (!UpdateService.ApplyAndRestart(payload, out error))
         {
-            Set(new UpdateState(UpdateStage.Failed, error));
+            // mantém versão e canal: o "Tentar novamente" precisa saber o que estava instalando
+            Set(Current with { Stage = UpdateStage.Failed, Message = error });
             return false;
         }
 
         // O script espera este processo sair, troca a pasta e reabre — não relançamos daqui.
+        AppPaths.Log("update: reiniciando — o script troca a pasta e reabre o app");
         App.ExitForUpdate();
         return true;
     }

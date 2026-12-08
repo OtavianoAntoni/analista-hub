@@ -79,18 +79,31 @@ problema de catálogo, não de digitação.
 Ferramenta que exige credencial e **não** declara `validation` aparece com o aviso "o HUB guarda,
 mas não confere" — e isso deve ser tratado como dívida, não como estado final.
 
-## R5 — Status: uma bolinha, quatro estados
+## R5 — Status: uma bolinha, quatro estados (e um clique)
 
-A mesma bolinha da aba Início reflete comunicação **e** autenticação:
+A mesma bolinha do card da página Início reflete comunicação **e** autenticação, e é a mesma que aparece
+na linha da busca rápida — as duas leem `Services/ToolStatus.cs`, nunca uma checagem própria.
 
 | Cor | Significado |
 |---|---|
-| cinza | não verificado |
+| cinza | não verificado (nenhuma checagem local aplicável e nenhum veredito guardado) |
 | verde | serviço respondeu e credenciais aceitas (ou não exige) |
-| amarelo | serviço respondeu, mas autenticação recusada — ou credenciais faltando |
+| amarelo/laranja | erro que **não** é de comunicação: arquivo/tabela local ausente, credencial faltando ou recusada, credencial vencida |
 | vermelho | sem conexão com o serviço |
 
-Proibido criar uma segunda bolinha para "status de login": o estado de autenticação entra na mesma.
+Regras que acompanham a bolinha:
+
+- **Clique = checagem sob demanda.** Abrir a tela não dispara TCP: a camada local (arquivos, credencial,
+  validade) é instantânea, e o veredito de comunicação fica guardado em `settings.json` →
+  `ToolNetStatus`. Clicar mede agora, abre a página da ferramenta e destaca o bloco que precisa de ajuste.
+- **A descrição breve anda junto**: laranja e vermelho mostram o motivo em uma linha ("Sem tabela NM",
+  "Credenciais incompletas", "Sem resposta de <host>:<porta>").
+- **AUTH-001**: credencial vencida (150 dias) tem estado próprio e **bloqueia a execução** no
+  `ToolRunner`; o aviso começa 21 dias antes.
+- Proibido criar uma segunda bolinha para "status de login": o estado de autenticação entra na mesma.
+
+Provas: `AnalistaHub.exe --tool-status [id]` (mesma fonte, em JSON) e `build/uia-dump.ps1` (árvore de
+automação da tela, sem pixel).
 
 ## R6 — Gate automático (é o que torna a regra permanente)
 `build/publish.ps1` roda `AnalistaHub.exe --check-tools` no pacote gerado e **aborta** se houver:

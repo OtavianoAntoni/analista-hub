@@ -42,6 +42,7 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Border Width="34" Height="34" CornerRadius="9" Background="{ThemeResource HubTile}">
                             <ContentControl Content="{Binding IconVisual}"
@@ -52,7 +53,18 @@
                             <TextBlock Text="{Binding Description}" FontSize="12" MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <!-- SQ-008: descrição breve do problema (some quando o estado é verde) -->
+                            <TextBlock Text="{Binding Reason}" Visibility="{Binding ReasonVisibility}"
+                                       FontSize="11.5" MaxLines="2" TextWrapping="Wrap" Margin="0,2,0,0"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
+                        <!-- SQ-008: indicador clicável — testa a comunicação e abre a config da tool -->
+                        <Button Grid.Column="2" Click="OnDotClick" Padding="6,2" Background="Transparent"
+                                BorderThickness="0" VerticalAlignment="Center"
+                                ToolTipService.ToolTip="{Binding DotTip}"
+                                AutomationProperties.Name="Estado da ferramenta">
+                            <TextBlock Text="{Binding DotGlyph}" FontSize="13" Foreground="{Binding DotBrush}" />
+                        </Button>
                     </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>

@@ -23,6 +23,28 @@ Get-Content "$env:TEMP\check-tools.json" -Raw
 - Para a máquina do usuário final existe o duplo clique **`Diagnostico AnalistaHub.cmd`**, que coleta
   isso mais o conteúdo das pastas, a assinatura de cada `.ps1` e o log do instalador num `.txt`.
 
+## 1.1 Relatório de ambiente embutido: `--diagnostico` (TOOL-DIAG-001, 2.4.3)
+
+Desde o 2.4.3 o diagnóstico vive **dentro do executável** — nada de `.ps1` de diagnóstico solto:
+
+```
+AnalistaHub.exe --diagnostico [--out <arquivo.txt>]
+```
+
+- **Onde dispara:** menu do ícone da bandeja → *"Gerar diagnóstico de ambiente…"*; e na página de uma
+  ferramenta com problema, no botão do bloco de erro. Nunca em segundo plano.
+- **Quando o app já registra sozinho:** na abertura, se há manifesto quebrado ou script ausente, sai no
+  `hub.log` a linha `diagnostico: ferramenta com problema na abertura — …` com a hora.
+- **O que coleta (lista fechada):** versão e pasta do app; pasta de ferramentas (existe? dá para
+  escrever?) e seu conteúdo; manifesto/script de cada ferramenta; assinatura de cada `.ps1` (sem o nome
+  do titular); política de execução do PowerShell (registro); estado das ferramentas pela mesma fonte da
+  bolinha; últimas 40 linhas do log do instalador; avisos estruturais (manifesto sem script, script
+  órfão, pasta do usuário sombreando a instalada).
+- **O que NÃO coleta:** usuário, máquina, credenciais, IPs, conteúdo de `config.local.json`, histórico,
+  processos. Caminhos saem mascarados (`%USERPROFILE%`, `%LOCALAPPDATA%`, `%TEMP%`, `%USUARIO%`).
+- Sai um `.txt` legível e um `.json` ao lado, para anexar a um chamado.
+- Ver `docs/distribution/antivirus.md` quando o motivo for script removido pelo endpoint.
+
 ## 2. As duas pastas `tools/`
 
 | Pasta | Papel | Quem escreve |

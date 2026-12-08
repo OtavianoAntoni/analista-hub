@@ -9,7 +9,7 @@ using Windows.System;
 
 namespace AnalistaHub.Views;
 
-public sealed class ToolRow
+public sealed class ToolRow : System.ComponentModel.INotifyPropertyChanged
 {
     public ToolRow(ToolManifest tool)
     {
@@ -17,6 +17,7 @@ public sealed class ToolRow
         IconVisual = ToolIcons.Create(tool, 22, 16);
         Name = tool.Name;
         Description = tool.Description;
+        Refresh();
     }
 
     public ToolManifest Tool { get; }
@@ -24,6 +25,45 @@ public sealed class ToolRow
     public FrameworkElement IconVisual { get; }
     public string Name { get; }
     public string Description { get; }
+
+    // ---- SQ-008: estado da ferramenta na própria linha da busca rápida ----
+
+    /// <summary>Cor da bolinha, vinda da fonte única (ToolStatusService) — mesma do Início.</summary>
+    public Brush DotBrush { get; private set; } = new SolidColorBrush(UiKit.Unknown);
+    /// <summary>Descrição breve do problema (vazia quando está tudo bem).</summary>
+    public string Reason { get; private set; } = "";
+    /// <summary>○ = nunca verificado · ● = há veredito (verde/laranja/vermelho).</summary>
+    public string DotGlyph { get; private set; } = "○";
+    public Visibility ReasonVisibility => string.IsNullOrWhiteSpace(Reason) ? Visibility.Collapsed : Visibility.Visible;
+    /// <summary>Dica da bolinha: o detalhe do estado + o que o clique faz.</summary>
+    public string DotTip { get; private set; } = "Clique para testar agora";
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>Relê o estado (chamado ao montar a lista e depois de uma checagem sob demanda).</summary>
+    public void Refresh()
+    {
+        var estado = ToolStatusService.Get(Tool);
+        DotBrush = new SolidColorBrush(estado.Health switch
+        {
+            ToolHealth.Ok => UiKit.Ok,
+            ToolHealth.Local => UiKit.Warn,
+            ToolHealth.Expired => UiKit.Warn,
+            ToolHealth.Comm => UiKit.Bad,
+            _ => UiKit.Unknown
+        });
+        Reason = estado.Reason;
+        DotGlyph = estado.Health == ToolHealth.Unknown ? "○" : "●";
+        DotTip = string.IsNullOrWhiteSpace(estado.Detail)
+            ? "Clique para testar agora e abrir a configuração"
+            : estado.Detail + Environment.NewLine + "Clique para testar agora e abrir a configuração";
+
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(DotBrush)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(DotGlyph)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Reason)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ReasonVisibility)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(DotTip)));
+    }
 }
 
 public sealed partial class CommandHud : Window
@@ -135,6 +175,27 @@ public sealed partial class CommandHud : Window
         AppPaths.Log("hud: casa clicada — abrindo a janela principal");
         HideHud();
         App.ShowMainWindow();
+    }
+
+    /// <summary>
+    /// SQ-008: clique na bolinha da linha. Mede a comunicação sob demanda, re-pinta a linha e leva
+    /// o usuário à área que precisa de ajuste (mesma fonte de estado do Início — HOME-002).
+    /// </summary>
+    private async void OnDotClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement elemento || elemento.DataContext is not ToolRow linha) return;
+
+        var antes = ToolStatusService.Get(linha.Tool);
+        var depois = await ToolStatusService.CheckAsync(linha.Tool);
+        linha.Refresh();
+        AppPaths.Log($"hud: bolinha «{linha.Tool.Id}» {antes.Health} → {depois.Health}" +
+                     (depois.Reason.Length > 0 ? $" ({depois.Reason})" : ""));
+
+        // Sempre leva à configuração: verde também é resposta útil ("está tudo certo, é aqui que
+        // você mexe") e evita um clique que parece não ter feito nada.
+        HideHud();
+        App.ShowMainWindow();
+        App.MainWin?.AbrirConfigDaFerramenta(linha.Tool.Id, MainWindow.AreaDeConfiguracao(linha.Tool, depois));
     }
 
     private void OnActivated(object sender, WindowActivatedEventArgs args)
@@ -399,6 +460,29 @@ public sealed partial class CommandHud : Window
         _hints.Clear();
         FieldsPanel.Children.Clear();
         ErrorBanner.Visibility = Visibility.Collapsed;
+
+        // AUTH-001: aviso de credencial perto de vencer / vencida — primeira coisa da seção da tool
+        // na busca rápida (decisão do patch: o aviso aparece também aqui, não só na configuração).
+        if (CredentialAge.Expired(tool) is { } vencida)
+        {
+            FieldsPanel.Children.Add(new TextBlock
+            {
+                Text = $"{vencida.Reason}. {vencida.Detail}",
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = new SolidColorBrush(UiKit.Bad)
+            });
+        }
+        else if (CredentialAge.Aviso(tool) is { } avisoCredencial)
+        {
+            FieldsPanel.Children.Add(new TextBlock
+            {
+                Text = avisoCredencial,
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = new SolidColorBrush(UiKit.Warn)
+            });
+        }
 
         foreach (var field in tool.Inputs)
         {

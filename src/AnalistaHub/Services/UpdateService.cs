@@ -341,6 +341,9 @@ public static class UpdateService
             }
             else
             {
+                if (!IsAllowedRemote(feed))
+                    return (null, "canal recusado: só HTTPS (HTTP puro permite trocar o pacote no caminho)");
+
                 using var http = CreateClient();
                 using var resp = await http.GetAsync(feed, HttpCompletionOption.ResponseHeadersRead, ct);
 
@@ -428,9 +431,13 @@ public static class UpdateService
 
     // ---------------------------------------------------------------- download
 
-    /// <summary>Baixa o pacote, confere o SHA-256 e extrai. Devolve a pasta com o app novo.</summary>
+    /// <summary>
+    /// Baixa o pacote, confere o SHA-256 e extrai. Devolve a pasta com o app novo.
+    /// <paramref name="onStage"/> recebe o nome da etapa em curso ("baixando", "conferindo",
+    /// "extraindo") — UPD-006: é o que permite ao log do atualizador registrar cada transição.
+    /// </summary>
     public static async Task<string> DownloadAsync(UpdateCheck check, IProgress<double>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default, Action<string>? onStage = null)
     {
         var asset = check.Asset ?? throw new InvalidOperationException("Nenhum pacote para baixar.");
         var version = Normalize(check.LatestVersion ?? "");
@@ -440,6 +447,7 @@ public static class UpdateService
 
         Directory.CreateDirectory(versionDir);
         progress?.Report(0);
+        onStage?.Invoke("baixando");
 
         var hashOk = File.Exists(zipPath) && string.Equals(Sha256Of(zipPath), asset.Sha256,
             StringComparison.OrdinalIgnoreCase);
@@ -461,6 +469,9 @@ public static class UpdateService
             }
             else
             {
+                if (!IsAllowedRemote(location))
+                    throw new InvalidDataException("Pacote recusado: o endereço não é HTTPS — " + location);
+
                 using var http = CreateClient();
                 using var resp = await http.GetAsync(location, HttpCompletionOption.ResponseHeadersRead, ct);
                 resp.EnsureSuccessStatusCode();
@@ -489,7 +500,11 @@ public static class UpdateService
             }
         }
 
+        // Daqui até o fim não é mais rede: é conferência do pacote em disco e extração. São etapas
+        // distintas no log (UPD-006) mesmo quando o zip já estava baixado e só faltava extrair.
+        onStage?.Invoke("conferindo");
         progress?.Report(0.9);
+        onStage?.Invoke("extraindo");
         if (Directory.Exists(payloadDir)) Directory.Delete(payloadDir, true);
         Directory.CreateDirectory(payloadDir);
         ZipFile.ExtractToDirectory(zipPath, payloadDir, overwriteFiles: true);
@@ -605,11 +620,11 @@ public static class UpdateService
             "set \"ROBOCOPY=%SYS%\\robocopy.exe\"",
             "set \"PING=%SYS%\\PING.EXE\"",
             $"set \"PID={pid}\"",
-            $"set \"SRC={payload}\"",
-            $"set \"DST={install}\"",
-            $"set \"EXE={exe}\"",
-            $"set \"LOG={log}\"",
-            $"set \"UPD={versionDir}\"",
+            $"set \"SRC={Cmd(payload)}\"",
+            $"set \"DST={Cmd(install)}\"",
+            $"set \"EXE={Cmd(exe)}\"",
+            $"set \"LOG={Cmd(log)}\"",
+            $"set \"UPD={Cmd(versionDir)}\"",
             "echo [%DATE% %TIME%] inicio aplicar atualizacao >> \"%LOG%\"",
             "set /a N=0",
             ":wait",
@@ -677,6 +692,23 @@ public static class UpdateService
     }
 
     // ---------------------------------------------------------------- utilitários
+
+    /// <summary>
+    /// Valor literal dentro de um .cmd: "%" é expandido pelo cmd na leitura da linha (pasta
+    /// "C:\Users\a%PATH%b" viraria outro caminho e o rollback apagaria a pasta errada).
+    /// </summary>
+    private static string Cmd(string valor) => valor.Replace("%", "%%");
+
+    /// <summary>
+    /// O SHA-256 vem do mesmo manifesto que a URL: com HTTP puro quem está no caminho troca os dois
+    /// juntos. Só HTTPS — HTTP apenas para loopback (servidor local dos testes).
+    /// </summary>
+    private static bool IsAllowedRemote(string url)
+    {
+        if (!Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme == Uri.UriSchemeHttps) return true;
+        return uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback;
+    }
 
     private static HttpClient CreateClient()
     {

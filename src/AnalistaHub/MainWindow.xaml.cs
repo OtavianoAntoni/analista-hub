@@ -24,12 +24,21 @@ public sealed class NavItem
 
 public sealed partial class MainWindow : Window
 {
-    private static readonly Dictionary<string, (bool ok, DateTime when)> ProbeCache = new();
     private Action<bool>? _armHotkeyCapture;
     private Action? _validateCurrentTool;
     private Action? _runUpdateCheck;
     /// <summary>Assinatura viva do UpdateFlow na tela de Configurações (a página é reconstruída).</summary>
     private Action<UpdateState>? _updateFlowHandler;
+    /// <summary>
+    /// UPD-009: ligado enquanto o próprio código devolve o combo de canal ao valor válido — a troca
+    /// programática não é uma escolha do usuário e não pode reentrar no handler.
+    /// </summary>
+    private bool _repintandoCanal;
+    /// <summary>
+    /// UPD-009: gesto de troca de canal da página de Configurações montada. Existe para o modo de
+    /// teste (`--switch-branch`) acionar o MESMO caminho do usuário, sem clique sintético.
+    /// </summary>
+    private Action<string>? _trocarCanal;
     /// <summary>
     /// HOME-001: campo e ação "Buscar" de cada card da página Início. Existe para o diagnóstico
     /// `--home-buscar` acionar o MESMO caminho do usuário, sem clique sintético.
@@ -338,6 +347,8 @@ public sealed partial class MainWindow : Window
     {
         if (NavList.SelectedItem is not NavItem item) return;
         ContentScroll.ChangeView(null, 0, null);
+        // a página antiga deixa de existir: o gesto de canal só vale para a montagem nova
+        _trocarCanal = null;
 
         if (item.Kind == "home") ShowHome();
         else if (item.Kind == "settings") ShowSettings();
@@ -359,6 +370,35 @@ public sealed partial class MainWindow : Window
 
     /// <summary>Rola o conteúdo da página (usado pelo modo de teste para capturar o que está abaixo da dobra).</summary>
     public void ScrollTo(double offset) => ContentScroll.ChangeView(null, offset, null);
+
+    /// <summary>Deslocamento vertical atual — o que o UPD-009 mede antes e depois da troca de canal.</summary>
+    public double ScrollOffset => ContentScroll.VerticalOffset;
+
+    /// <summary>Canal efetivo do atualizador (main/beta), lido do mesmo lugar que a tela mostra.</summary>
+    public string CanalEfetivo => UpdateService.EffectiveBranch().Name;
+
+    /// <summary>
+    /// UPD-009: troca o canal pelo mesmo caminho do gesto do usuário — mudar a seleção do combo.
+    /// Usado pelo modo de teste (`--switch-branch`), sem clique sintético. Devolve false quando a
+    /// página de Configurações não está montada (o combo só existe lá).
+    /// </summary>
+    public bool TrocarCanalComoUsuario(string canal)
+    {
+        if (_trocarCanal is null) return false;
+        _trocarCanal(canal);
+        return true;
+    }
+
+    /// <summary>
+    /// SQ-008: navega para a página da ferramenta e destaca o bloco que precisa de ajuste. O
+    /// destaque espera o layout da página nova (o gesto de navegação monta o conteúdo).
+    /// </summary>
+    public void AbrirConfigDaFerramenta(string toolId, string blocoTitulo)
+    {
+        NavigateTo(toolId);
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+            () => DestacarBloco(blocoTitulo));
+    }
 
     /// <summary>Navega para uma página por identificador (usado por --page e pelo painel).</summary>
     public void NavigateTo(string page)
@@ -690,12 +730,47 @@ public sealed partial class MainWindow : Window
             left.Children.Add(Muted(tool.IsBroken
                 ? "Manifesto com problema: " + tool.LoadError
                 : tool.LoadWarning ?? tool.Description));
+
+            // AUTH-001 · "menu Iniciar" do patch = a página Início (decisão de produto): o aviso de
+            // credencial a vencer aparece aqui, com o mesmo texto da página da ferramenta.
+            if (!tool.IsBroken && CredentialAge.Aviso(tool) is { } avisoCredencial)
+            {
+                var alerta = Muted(avisoCredencial);
+                alerta.Foreground = new SolidColorBrush(UiKit.Warn);
+                left.Children.Add(alerta);
+            }
             row.Children.Add(left);
 
-            var status = new TextBlock { Text = "○", FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(status, 1);
-            row.Children.Add(status);
+            // SQ-008 / HOME-002: a bolinha agora é BOTÃO — clicar leva à área que precisa de ajuste
+            // (e, antes de navegar, mede a comunicação sob demanda).
+            var status = new TextBlock
+            {
+                Text = "○",
+                FontSize = 14,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            var statusBtn = new Button
+            {
+                Content = status,
+                Padding = new Thickness(8, 2, 8, 2),
+                Background = null,
+                BorderThickness = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            var motivo = Muted("");
+            motivo.Visibility = Visibility.Collapsed;
+            statusBtn.Click += async (_, _) =>
+            {
+                var estado = await ToolStatusService.CheckAsync(tool);
+                NavigateTo(tool.Id);
+                DestacarBloco(AreaDeConfiguracao(tool, estado));
+            };
+            Grid.SetColumn(statusBtn, 1);
+            row.Children.Add(statusBtn);
             card.Children.Add(row);
+            card.Children.Add(motivo);
 
             if (!tool.IsBroken)
             {
@@ -790,66 +865,93 @@ public sealed partial class MainWindow : Window
 
             ContentPanel.Children.Add(Card(card));
 
-            if (!tool.IsBroken && (tool.Network is not null || tool.Credentials is not null))
-                _ = UpdateStatusAsync(tool, status);
+            AplicarStatus(tool, status, statusBtn, motivo);
         }
     }
 
     /// <summary>
-    /// Bolinha única de status da ferramenta. Ela reflete as DUAS coisas ao mesmo tempo:
-    /// comunicação com o serviço e aceitação das credenciais.
-    ///   cinza  = não verificado
-    ///   verde  = serviço responde e credenciais aceitas (ou não exige)
-    ///   amarelo= serviço responde, mas autenticação falhou (ou credenciais faltando)
-    ///   vermelho = sem conexão com o serviço
+    /// Pinta a bolinha a partir da fonte única (<see cref="ToolStatusService"/>) — SEM rede. A
+    /// checagem de comunicação é sob demanda (clique na bolinha): abrir a tela não dispara TCP.
     /// </summary>
-    private async Task UpdateStatusAsync(ToolManifest tool, TextBlock target)
+    private void AplicarStatus(ToolManifest tool, TextBlock alvo, Button botao, TextBlock motivo)
     {
-        bool? reachable = null;
-        if (tool.Network is not null)
-            reachable = await Probes.CheckTcpAsync(tool.Network.Host, tool.Network.Port, 2500);
+        var estado = ToolStatusService.Get(tool);
 
-        ProbeCache[tool.Id] = (reachable ?? false, DateTime.Now);
+        alvo.Text = estado.Health == ToolHealth.Unknown ? "○" : "●";
+        alvo.Foreground = new SolidColorBrush(CorDoEstado(estado.Health));
+        ToolTipService.SetToolTip(botao, string.IsNullOrWhiteSpace(estado.Detail)
+            ? "Clique para testar agora e abrir a configuração"
+            : estado.Detail + Environment.NewLine + "Clique para testar agora e abrir a configuração");
 
-        var auth = CredentialValidator.LastKnown(tool.Id);
-        var creds = Probes.CheckCredentials(tool);
-        var requiresCredentials = tool.Credentials is not null && tool.Credentials.Fields.Count > 0;
+        motivo.Text = estado.Reason;
+        motivo.Visibility = string.IsNullOrWhiteSpace(estado.Reason) ? Visibility.Collapsed : Visibility.Visible;
+    }
 
-        Windows.UI.Color color;
-        string tooltip;
+    private static Windows.UI.Color CorDoEstado(ToolHealth health) => health switch
+    {
+        ToolHealth.Ok => UiKit.Ok,           // verde
+        ToolHealth.Local => UiKit.Warn,      // amarelo/laranja: erro que não é de comunicação
+        ToolHealth.Expired => UiKit.Warn,    // credencial vencida: pede reautenticação
+        ToolHealth.Comm => UiKit.Bad,        // vermelho: sem comunicação
+        _ => UiKit.Unknown                   // cinza
+    };
 
-        if (reachable == false)
+    /// <summary>Qual bloco da página da ferramenta resolve cada estado (clique na bolinha).</summary>
+    public static string AreaDeConfiguracao(ToolManifest tool, ToolStatusSnapshot estado)
+    {
+        if (estado.Reason.Contains("tabela NM", StringComparison.OrdinalIgnoreCase) ||
+            estado.Reason.Contains("Base de dados", StringComparison.OrdinalIgnoreCase))
+            return "Base de dados";
+
+        if (estado.Reason.Contains("Script", StringComparison.OrdinalIgnoreCase))
+            return "Arquivos";
+
+        return tool.IsDataset ? "Base de dados" : "Configurações e credenciais";
+    }
+
+    /// <summary>
+    /// Destaca (borda de alerta + 3 piscadas + rolagem até o bloco) a seção que precisa de ajuste.
+    /// Casa pelo título do bloco: os cards de AddBlock começam com o título em cor de destaque.
+    /// </summary>
+    private void DestacarBloco(string titulo)
+    {
+        if (string.IsNullOrWhiteSpace(titulo)) return;
+
+        foreach (var filho in ContentPanel.Children)
         {
-            color = UiKit.Bad;          // vermelho
-            tooltip = $"Sem resposta de {tool.Network!.Host}:{tool.Network.Port} — verifique a VPN";
-        }
-        else if (auth.State == AuthState.Refused)
-        {
-            color = UiKit.Warn;           // amarelo
-            tooltip = "Autenticação recusada pelo serviço: " + auth.Message +
-                      " — corrija as credenciais na aba da ferramenta";
-        }
-        else if (requiresCredentials && !creds.Complete)
-        {
-            color = UiKit.Warn;           // amarelo
-            tooltip = "Credenciais incompletas: faltando " + string.Join(", ", creds.Missing);
-        }
-        else if (reachable == true && auth.State != AuthState.Unreachable)
-        {
-            color = UiKit.Ok;          // verde
-            tooltip = auth.State == AuthState.Ok
-                ? $"{tool.Network?.Label ?? "serviço"} respondeu · credenciais aceitas ({auth.When:HH:mm})"
-                : $"{tool.Network?.Label ?? "serviço"} respondeu · credenciais não verificadas ainda";
-        }
-        else
-        {
-            color = UiKit.Unknown;          // cinza
-            tooltip = "Status não verificado";
+            if (filho is not Border card || card.Child is not StackPanel painel) continue;
+            var cabecalho = painel.Children.OfType<TextBlock>().FirstOrDefault();
+            if (cabecalho is null || !string.Equals(cabecalho.Text, titulo, StringComparison.Ordinal)) continue;
+
+            card.BorderBrush = new SolidColorBrush(UiKit.Warn);
+            card.BorderThickness = new Thickness(2);
+            card.StartBringIntoView();
+            _ = PiscarAsync(card);
+            AppPaths.Log($"status: destaque no bloco «{titulo}»");
+            return;
         }
 
-        target.Text = "●";
-        target.Foreground = new SolidColorBrush(color);
-        ToolTipService.SetToolTip(target, tooltip);
+        AppPaths.Log($"status: bloco «{titulo}» não existe nesta página — nada destacado");
+    }
+
+    /// <summary>Pinta a borda do último card acrescentado (usado pelos avisos de credencial).</summary>
+    private void DestacarUltimoBloco(Windows.UI.Color cor)
+    {
+        if (ContentPanel.Children.Count == 0) return;
+        if (ContentPanel.Children[ContentPanel.Children.Count - 1] is not Border cartao) return;
+        cartao.BorderBrush = new SolidColorBrush(cor);
+        cartao.BorderThickness = new Thickness(2);
+    }
+
+    private static async Task PiscarAsync(Border card)
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            card.Opacity = 0.55;
+            await Task.Delay(120);
+            card.Opacity = 1;
+            await Task.Delay(120);
+        }
     }
 
     /// <summary>
@@ -915,14 +1017,52 @@ public sealed partial class MainWindow : Window
 
         if (tool.IsBroken)
         {
-            AddBlock("Manifesto com problema", Para(
+            // PKG-005 / TOOL-DIAG-001: além do motivo, um caminho para o relatório de ambiente —
+            // é o que transforma "não funciona" em "o .ps1 não está no disco".
+            var corpoQuebrado = new StackPanel { Spacing = 10 };
+            corpoQuebrado.Children.Add(Para(
                 $"Não foi possível usar esta ferramenta.\n\nMotivo: {tool.LoadError}\n\nArquivo: {tool.SourcePath}"));
+            var diagQuebrado = new Button { Content = "Gerar diagnóstico de ambiente" };
+            diagQuebrado.Click += (_, _) => App.GerarDiagnosticoAbrindo();
+            corpoQuebrado.Children.Add(diagQuebrado);
+            AddBlock("Manifesto com problema", corpoQuebrado);
             return;
+        }
+
+        // PKG-005: o sintoma do antivírus é este — o manifesto existe, o script não. O relatório é o
+        // caminho para o suporte; a bolinha da ferramenta já está laranja por causa disto (SQ-008).
+        if (!tool.IsDataset && !tool.ScriptExists)
+        {
+            var corpoSemScript = new StackPanel { Spacing = 10 };
+            corpoSemScript.Children.Add(Para(
+                $"O script «{tool.Script}» não está no disco:\n{tool.ExpandedScript}\n\n" +
+                "Reinstale pelo pacote do Analista Hub. Se o arquivo desaparecer de novo, o antivírus do " +
+                "endpoint está removendo — gere o diagnóstico e envie ao suporte.", 12.5));
+            var diagSemScript = new Button { Content = "Gerar diagnóstico de ambiente" };
+            diagSemScript.Click += (_, _) => App.GerarDiagnosticoAbrindo();
+            corpoSemScript.Children.Add(diagSemScript);
+            AddBlock("Script não encontrado", corpoSemScript);
+            DestacarUltimoBloco(UiKit.Bad);
         }
 
         // PKG-003: o manifesto do usuário foi ignorado a favor do instalado — sem esta linha o analista
         // não entende por que a edição dele não valeu.
         if (tool.LoadWarning is not null) AddBlock("Aviso do catálogo", Para(tool.LoadWarning));
+
+        // AUTH-001: primeira seção da página da ferramenta. Vencida bloqueia a execução; perto de
+        // vencer só avisa, com o texto completo combinado com produto.
+        if (CredentialAge.Expired(tool) is { } credencialVencida)
+        {
+            AddBlock("Credenciais vencidas", Para(
+                $"{credencialVencida.Detail}\n\nA ferramenta fica bloqueada até você salvar a senha de " +
+                "novo em “Configurações e credenciais”, abaixo.", 12.5));
+            DestacarUltimoBloco(UiKit.Bad);
+        }
+        else if (CredentialAge.Aviso(tool) is { } avisoCredencial)
+        {
+            AddBlock("Aviso de credenciais", Para(avisoCredencial, 12.5));
+            DestacarUltimoBloco(UiKit.Warn);
+        }
 
         // 1 — para que serve
         AddBlock("Para que serve", Para(string.IsNullOrWhiteSpace(tool.LongDescription) ? tool.Description : tool.LongDescription));
@@ -2289,24 +2429,57 @@ public sealed partial class MainWindow : Window
             SettingsService.Save();
         };
 
+        // UPD-006: o padrão é instalar e reiniciar sozinho quando o download termina (decisão do 2.4).
+        // Quem preferir o passo manual desliga aqui — sem esta opção a única saída seria editar
+        // settings.json, e o comportamento automático pareceria imposto.
+        var autoInstallToggle = new ToggleSwitch
+        {
+            Header = "Instalar e reiniciar ao terminar o download",
+            IsOn = App.Settings.AutoInstallUpdate,
+            OnContent = "ligado",
+            OffContent = "desligado"
+        };
+        autoInstallToggle.Toggled += (_, _) =>
+        {
+            App.Settings.AutoInstallUpdate = autoInstallToggle.IsOn;
+            SettingsService.Save();
+            AppPaths.Log($"update: instalação automática = {(autoInstallToggle.IsOn ? "ligada" : "desligada")}");
+        };
+
         updatePanel.Children.Add(updateVersion);
         updatePanel.Children.Add(updateRow);
         updatePanel.Children.Add(updateBar);
         updatePanel.Children.Add(updateStatus);
         updatePanel.Children.Add(updateNotes);
         updatePanel.Children.Add(autoCheckToggle);
+        updatePanel.Children.Add(autoInstallToggle);
+
+        // Diagnóstico sem abrir o log: qual canal a consulta usa de fato e de onde ele veio (UPD-004).
+        // Declarados ANTES do combo porque o handler de troca os repinta — e um lambda não pode
+        // capturar variável ainda não atribuída. Entram no painel depois do combo (ordem visual).
+        var canalAtual = UpdateService.EffectiveBranch();
+        var canalEmUso = Muted($"Canal em uso: {canalAtual.Name}.");
+        var canalEfetivo = Extra($"Canal efetivo: {canalAtual.Name} · origem: {canalAtual.Source}.");
+
+        void PintarCanal()
+        {
+            var atual = UpdateService.EffectiveBranch();
+            canalEmUso.Text = $"Canal em uso: {atual.Name}.";
+            if (canalEfetivo is not null) canalEfetivo.Text = $"Canal efetivo: {atual.Name} · origem: {atual.Source}.";
+        }
 
         // Canal seguido pelo atualizador: main = estável (última release), beta = manifesto da branch.
         // Um único caminho de download para as duas: muda só a URL do manifesto; o pacote continua sendo
         // um arquivo só, conferido por SHA-256 antes de instalar.
         var branchCombo = new ComboBox { Header = "Branch de atualização", MinWidth = 240 };
         foreach (var b in UpdateService.BranchesConhecidas) branchCombo.Items.Add(b);
-        var canalAtual = UpdateService.EffectiveBranch();
         branchCombo.SelectedItem = UpdateService.BranchesConhecidas.Contains(canalAtual.Name)
             ? canalAtual.Name
             : UpdateService.DefaultBranch;
         branchCombo.SelectionChanged += (_, _) =>
         {
+            if (_repintandoCanal) return;   // a própria correção do combo não é uma escolha nova
+
             var escolhida = branchCombo.SelectedItem as string ?? UpdateService.DefaultBranch;
             if (string.Equals(escolhida, UpdateService.EffectiveBranch().Name, StringComparison.OrdinalIgnoreCase)) return;
 
@@ -2315,19 +2488,30 @@ public sealed partial class MainWindow : Window
             if (!UpdateService.TrySetChannel(escolhida, out var canal, out var erro))
             {
                 AppPaths.Log("atualização: troca de canal recusada — " + erro);
-                DispatcherQueue.TryEnqueue(RenderSelectedPage);
+                // UPD-009: recusar não é motivo para reconstruir a página. Só devolve o combo ao canal
+                // que continua valendo — o resto da tela (scroll, foco, textos) fica onde está.
+                _repintandoCanal = true;
+                try { branchCombo.SelectedItem = UpdateService.EffectiveBranch().Name; }
+                finally { _repintandoCanal = false; }
+                PintarCanal();
                 return;
             }
 
             AppPaths.Log("atualização: branch = " + canal + " (escolha gravada; nada do canal anterior foi mantido)");
             UpdateFlow.Reset();
-            DispatcherQueue.TryEnqueue(RenderSelectedPage);   // atualiza o texto dos canais
+
+            // UPD-009: a troca de canal só muda DE TEXTO. Antes daqui saía um RenderSelectedPage(), que
+            // limpa o ContentPanel inteiro e força o scroll para o topo (RenderSelectedPage) — a página
+            // saltava sozinha e foco/seleção morriam no meio do gesto. Repintar só os rótulos do canal
+            // mantém a posição do scroll e o foco no próprio combo.
+            PintarCanal();
         };
         updatePanel.Children.Add(branchCombo);
+        // UPD-009: porta única do gesto de troca de canal — o modo de teste usa esta mesma ação.
+        _trocarCanal = canal => branchCombo.SelectedItem = canal;
+        updatePanel.Children.Add(canalEmUso);
+        if (canalEfetivo is not null) updatePanel.Children.Add(canalEfetivo);
 
-        // Diagnóstico sem abrir o log: qual canal a consulta usa de fato e de onde ele veio (UPD-004).
-        updatePanel.Children.Add(Muted($"Canal em uso: {canalAtual.Name}."));
-        AddExtra(updatePanel, $"Canal efetivo: {canalAtual.Name} · origem: {canalAtual.Source}.");
         AddExtra(updatePanel, "main acompanha a versão estável publicada; beta acompanha o latest.json da branch beta (testes). O download é o mesmo nos dois: um arquivo, conferido por SHA-256 antes de instalar.");
 
         // CX-GLB-004 / CFG-006: o texto diz o que acontece de verdade (UPD-002: GitHub primário, GitLab

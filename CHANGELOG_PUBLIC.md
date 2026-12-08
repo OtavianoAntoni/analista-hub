@@ -3,6 +3,32 @@
 > Resumo para quem usa o app. Uma seção por versão, no máximo ~10 itens, agrupados por tema.
 > Sem ID interno, sem nome de arquivo, sem detalhe técnico — o texto detalhado fica no `PATCHLOG.md`.
 
+## 2.4.3 — 08/12/2026
+
+**Novidades**
+
+- Cada ferramenta mostra um **indicador de estado** com motivo escrito: verde quando está tudo certo,
+  laranja quando falta alguma coisa na máquina (arquivo, tabela de NMs, senha) e vermelho quando o
+  serviço não responde. Clicar no indicador testa na hora e leva direto à área que precisa de ajuste.
+- A **Consulta SSE** agora avisa "Sem tabela NM" quando a lista de NMs não está na máquina.
+- As **credenciais expiram a cada 5 meses**: a partir de 3 semanas antes você é avisado na tela inicial,
+  na tela da ferramenta e na busca rápida; no dia do vencimento a ferramenta pede a senha de novo.
+
+**Correções**
+
+- Trocar o canal de atualização **não rola mais a página para o topo** — a posição em que você estava
+  continua igual.
+- Quando o download da atualização termina, o app **instala e reinicia sozinho** (como previsto). Quem
+  preferir instalar no botão desliga isso em Configurações → Atualizações.
+- Se a atualização não puder ser aplicada, a tela diz **o motivo** e oferece "Tentar novamente" — não
+  fica mais parada em 100%.
+
+**Para quem dá suporte**
+
+- O app tem um **diagnóstico de ambiente** agora: menu do ícone → "Gerar diagnóstico de ambiente…".
+  Sai um arquivo com o que está instalado, o que falta e a assinatura dos scripts — sem senha, sem IP e
+  sem o nome de quem usa a máquina.
+
 ## 2.4.2 — 04/12/2026
 
 **Novidades**
