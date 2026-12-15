@@ -65,7 +65,7 @@ public static class MarkdownView
                 var tb = new TextBlock
                 {
                     FontSize = TamanhoDoHeading(h.Level),
-                    FontWeight = FontWeights.SemiBold,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, h.Level == 1 ? 2 : 8, 0, 2)
                 };
@@ -294,7 +294,7 @@ public static class MarkdownView
         if (texto is null) return null;
 
         var run = new Run { Text = texto };
-        if (negrito) run.FontWeight = FontWeights.SemiBold;
+        if (negrito) run.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         if (italico) run.FontStyle = FontStyle.Italic;
         if (inline is CodeInline) run.FontFamily = new FontFamily("Consolas");
         return run;
