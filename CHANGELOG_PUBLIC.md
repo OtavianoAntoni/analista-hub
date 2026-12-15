@@ -7,12 +7,13 @@
 
 **Novidades**
 
-- Toda a interface agora segue a **cor de destaque do Windows** — títulos, destaques e ícones — e
-  acompanha a mudança da cor sem precisar reiniciar o aplicativo. Se a cor escolhida deixar o texto
-  difícil de ler, o app ajusta o tom sozinho.
-- Cada ferramenta ganhou um **botão de ligar/desligar no menu lateral**. Desligada, ela sai do
-  Início e da busca rápida, o atalho dela avisa "Ferramenta desativada" e a página fica bloqueada com
-  um botão **Reativar**.
+- Toda a interface segue a **cor de destaque do Windows** — títulos, destaques, ícones, botões,
+  chaves, seleção de lista e foco dos campos — e acompanha a mudança da cor com o aplicativo aberto,
+  sem reiniciar. O tom fica 7% menos saturado que o do Windows e, se a cor escolhida deixar o texto
+  difícil de ler, o app ajusta sozinho.
+- Cada ferramenta ganhou um **botão de ligar/desligar no menu lateral** (discreto, menor e em cinza).
+  Desligada, ela sai do Início e da busca rápida, o atalho dela avisa "Ferramenta desativada" e a
+  página fica bloqueada com um botão **Reativar**.
 - O **aviso de resultado** e o **painel da Consulta SSE** podem ser **arrastados** pela barra de
   cima. Em Configurações → **Janelas** você escolhe se o app deve lembrar onde você deixou cada um.
 - Em Configurações → **Atualizações**, o botão **"O que mudou nesta versão"** agora mostra o texto

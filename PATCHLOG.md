@@ -110,6 +110,30 @@ de verdade.
 - `Color` `HubAccentColor` (ninguém consumia) e os literais `#FF10131C`, `#99000000`, `#0D1117`
   (texto sobre destaque) — viraram `HubTextOnAccentBrush`.
 
+### Ajustes de 15/12 (revisão do dono sobre o pacote inicial)
+
+- **Acento do Windows em toda a UI.** Os controles nativos (botão de destaque, `ToggleSwitch`,
+  `RadioButton`, `CheckBox`, seleção de lista, hyperlink, progresso, foco do `TextBox`) puxam
+  `AccentFillColor*Brush`/`AccentTextFillColor*Brush`/`SystemAccentColor*` do dicionário do WinUI, que
+  resolve os aliases uma única vez no template. `AccentTheme.AplicarNosBrushesDoWinUI` passa a
+  reescrever as instâncias de brush do framework (52 nesta máquina) e a parada do gradiente de foco;
+  `App.xaml` declara as mesmas chaves. Resultado: tudo muda ao vivo. Verificado por captura com o app
+  aberto antes/depois da troca do acento (`evidence/accent-cobertura/`).
+- **Leitura fresca da cor.** `LerDoSistema` lê primeiro `HKCU\Software\Microsoft\Windows\DWM\AccentColor`
+  e cria um `UISettings` novo por leitura — a instância reaproveitada devolvia a cor antiga depois do
+  evento.
+- **Saturação:** fator **0.93** (reduz 7% da saturação HSL do Windows), depois o ajuste AA. O teto de
+  24% testado antes deixou a cor fosca e foi descartado.
+- **Atalhos × acento:** `AccentWatcher` e `HotkeyService` penduram subclasse na mesma janela; os dois
+  procs terminavam em `DefWindowProc`, que **encerra a corrente** de subclasses — o `WM_HOTKEY` morria
+  antes do `HotkeyService`. Ambos passam a devolver `Native.DefSubclassProc`. Verificado por
+  `PostMessage(WM_HOTKEY)` (`busca rápida` e `ferramenta mkt-serial` no log).
+- **Toggle do menu lateral:** escala 0.47 do controle, cor **cinza de subtítulo**
+  (`HubNavToggleOn` = `TextFillColorSecondary`), sobrescrita só no `DataTemplate` do item; os outros
+  `ToggleSwitch` seguem o destaque.
+- **Layout de "Autenticação":** os campos ficavam centralizados (Border com `Width` fixo em StackPanel
+  vertical) — agora alinhados ao rótulo; `serviço: <mensagem>` só aparece com Comentários extras.
+
 ### Como verificar
 
 ```powershell
