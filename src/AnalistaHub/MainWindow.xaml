@@ -48,11 +48,32 @@
                                  Tapped marcado como tratado para o clique não trocar a seleção do menu. -->
                             <ToggleSwitch Grid.Column="2" IsOn="{Binding Ativa, Mode=TwoWay}"
                                           OnContent="" OffContent="" MinWidth="0" Width="42"
+                                          Margin="-11,0,-11,0"
                                           VerticalAlignment="Center" Tag="{Binding ToolId}"
                                           Visibility="{Binding ToggleVisibility}"
                                           AutomationProperties.Name="{Binding Title}"
+                                          RenderTransformOrigin="0.5,0.5"
                                           Tapped="OnNavToggleTapped"
-                                          Toggled="OnNavVisibilityToggled" />
+                                          Toggled="OnNavVisibilityToggled">
+                                <!-- Ajuste do dono (15/12): o toggle da lista de ferramentas nao usa a cor
+                                     de destaque; usa o cinza dos subtitulos (HubNavToggleOn) e o texto
+                                     da pagina no botao. Sobrescrito so aqui: os outros ToggleSwitch do
+                                     app continuam seguindo o destaque. -->
+                                <ToggleSwitch.Resources>
+                                    <StaticResource x:Key="ToggleSwitchFillOn" ResourceKey="HubNavToggleOn" />
+                                    <StaticResource x:Key="ToggleSwitchFillOnPointerOver" ResourceKey="HubNavToggleOn" />
+                                    <StaticResource x:Key="ToggleSwitchFillOnPressed" ResourceKey="HubNavToggleOn" />
+                                    <StaticResource x:Key="ToggleSwitchFillOnDisabled" ResourceKey="HubNavToggleOn" />
+                                    <StaticResource x:Key="ToggleSwitchStrokeOn" ResourceKey="HubNavToggleOn" />
+                                    <StaticResource x:Key="ToggleSwitchStrokeOnPointerOver" ResourceKey="HubNavToggleOn" />
+                                    <StaticResource x:Key="ToggleSwitchStrokeOnPressed" ResourceKey="HubNavToggleOn" />
+                                    <StaticResource x:Key="ToggleSwitchStrokeOnDisabled" ResourceKey="HubNavToggleOn" />
+                                    <StaticResource x:Key="ToggleSwitchKnobFillOn" ResourceKey="HubPageBackground" />
+                                    <StaticResource x:Key="ToggleSwitchKnobFillOnPointerOver" ResourceKey="HubPageBackground" />
+                                    <StaticResource x:Key="ToggleSwitchKnobFillOnPressed" ResourceKey="HubPageBackground" />
+                                    <StaticResource x:Key="ToggleSwitchKnobFillOnDisabled" ResourceKey="HubPageBackground" />
+                                </ToggleSwitch.Resources>
+                            </ToggleSwitch>
                         </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>

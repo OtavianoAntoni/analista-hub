@@ -84,6 +84,23 @@ public sealed partial class MainWindow : Window
 
         UiKit.ApplyTheme(RootGrid);
 
+        // Ajuste do dono (15/12/2026): o toggle do menu lateral fica 40% menor (escala 0.6). A
+        // escala é aplicada aqui, no container do item — declarar <ScaleTransform> dentro do
+        // DataTemplate derrubou o carregamento da janela (tela branca).
+        NavList.ContainerContentChanging += (_, e) =>
+        {
+            if (e.InRecycleQueue || e.Item is not NavItem) return;
+            if (e.ItemContainer?.ContentTemplateRoot is not Grid raiz) return;
+            foreach (var filho in raiz.Children)
+            {
+                if (filho is not ToggleSwitch sw) continue;
+                sw.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+                // Ajuste final do dono (15/12): escala 0.47 (47% do tamanho padrao do controle).
+                sw.RenderTransform = new ScaleTransform { ScaleX = 0.47, ScaleY = 0.47 };
+                break;
+            }
+        };
+
         var icon = AppPaths.IconFile;
         if (File.Exists(icon))
         {
@@ -1492,7 +1509,8 @@ public sealed partial class MainWindow : Window
                     });
                 }
 
-                if (!string.IsNullOrWhiteSpace(message))
+                // CX-MKT-012: "serviço: auth_success" e texto tecnico — so com Comentarios extras
+                if (!string.IsNullOrWhiteSpace(message) && App.Settings.ShowExtras)
                     credStatus.Text = "serviço: " + message;
             }
 
@@ -1588,7 +1606,10 @@ public sealed partial class MainWindow : Window
                     BorderThickness = new Thickness(1.5),
                     CornerRadius = new CornerRadius(6),
                     BorderBrush = new SolidColorBrush(neutral),
-                    Width = 340
+                    Width = 340,
+                    // Width fixo dentro de um StackPanel vertical: sem isto o XAML centraliza o campo
+                    // (Stretch com largura definida centraliza) e ele desalinha do rotulo.
+                    HorizontalAlignment = HorizontalAlignment.Left
                 };
 
                 if (field.Secret)

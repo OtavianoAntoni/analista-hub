@@ -220,7 +220,7 @@ public sealed class HotkeyService : IDisposable
                 return IntPtr.Zero;
             }
         }
-        return Native.DefWindowProc(hWnd, msg, wParam, lParam);
+        return Native.DefSubclassProc(hWnd, msg, wParam, lParam);
     }
 
     public static bool TryParse(string combo, out uint modifiers, out uint vk)

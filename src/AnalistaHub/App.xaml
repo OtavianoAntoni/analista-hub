@@ -24,6 +24,9 @@
                     <SolidColorBrush x:Key="HubWarn" Color="#FFE8B84B" />
                     <SolidColorBrush x:Key="HubBad" Color="#FFE87A7A" />
                     <SolidColorBrush x:Key="HubUnknown" Color="#FF8A8A8A" />
+                    <!-- Ajuste do dono (15/12): o toggle do menu lateral usa o cinza dos subtitulos
+                         (TextFillColorSecondary) em vez da cor de destaque. -->
+                    <SolidColorBrush x:Key="HubNavToggleOn" Color="#C5FFFFFF" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="HubHudBackground" Color="#F2F7F8FA" />
@@ -37,6 +40,7 @@
                     <SolidColorBrush x:Key="HubWarn" Color="#FF8A5A00" />
                     <SolidColorBrush x:Key="HubBad" Color="#FFB4232C" />
                     <SolidColorBrush x:Key="HubUnknown" Color="#FF555555" />
+                    <SolidColorBrush x:Key="HubNavToggleOn" Color="#9E000000" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
@@ -51,6 +55,31 @@
             <SolidColorBrush x:Key="HubTextOnAccentBrush" Color="#FF0D1117" />
             <!-- Valor monoespaçado em destaque (serial, cópia): segue a mesma cor de destaque. -->
             <SolidColorBrush x:Key="HubMonoValue" Color="#FF3FA7D6" />
+
+            <!-- UI-006 (cobertura): os controles do WinUI (botão de destaque, ToggleSwitch, RadioButton,
+                 CheckBox, seleção de lista, foco do TextBox, hyperlink, progresso) puxam as chaves
+                 Accent*/SystemAccentColor* do framework. Sem assumi-las, só parte da tela seguia a
+                 cor ajustada e o resto ficava na cor crua do Windows. O AccentTheme troca as cores
+                 destes brushes e das SystemAccentColor* a cada mudança. -->
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FF3FA7D6" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#FF5BB7E0" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#FF2F8CB4" />
+            <SolidColorBrush x:Key="AccentFillColorDisabledBrush" Color="#663FA7D6" />
+            <SolidColorBrush x:Key="AccentFillColorSelectedTextBackgroundBrush" Color="#FF3FA7D6" />
+            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#FF3FA7D6" />
+            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#FF5BB7E0" />
+            <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#FF2F8CB4" />
+            <SolidColorBrush x:Key="AccentTextFillColorDisabledBrush" Color="#663FA7D6" />
+            <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="#FF3FA7D6" />
+            <SolidColorBrush x:Key="SystemControlHighlightListAccentLowBrush" Color="#993FA7D6" />
+            <SolidColorBrush x:Key="SystemControlHighlightListAccentMediumBrush" Color="#CC3FA7D6" />
+            <Color x:Key="SystemAccentColor">#FF3FA7D6</Color>
+            <Color x:Key="SystemAccentColorLight1">#FF3FA7D6</Color>
+            <Color x:Key="SystemAccentColorLight2">#FF3FA7D6</Color>
+            <Color x:Key="SystemAccentColorLight3">#FF3FA7D6</Color>
+            <Color x:Key="SystemAccentColorDark1">#FF3FA7D6</Color>
+            <Color x:Key="SystemAccentColorDark2">#FF3FA7D6</Color>
+            <Color x:Key="SystemAccentColorDark3">#FF3FA7D6</Color>
 
             <Style x:Key="HubDangerButton" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
                 <Setter Property="Background" Value="#FFB4232C" />

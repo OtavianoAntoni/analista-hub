@@ -101,6 +101,14 @@ internal static class Native
     [DllImport("comctl32.dll")]
     public static extern bool RemoveWindowSubclass(IntPtr hWnd, SubclassProc pfnSubclass, UIntPtr uIdSubclass);
 
+    /// <summary>
+    /// Segue para o próximo proc da corrente de subclasses (comctl32). Obrigatório: devolver
+    /// DefWindowProc encerra a corrente e as subclasses penduradas depois (ex.: o HotkeyService)
+    /// nunca mais recebem mensagem — foi o que derrubou os atalhos globais.
+    /// </summary>
+    [DllImport("comctl32.dll")]
+    public static extern IntPtr DefSubclassProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam);
+
     // ---------- área de transferência ----------
     [DllImport("user32.dll")] public static extern bool OpenClipboard(IntPtr hWndNewOwner);
     [DllImport("user32.dll")] public static extern bool CloseClipboard();

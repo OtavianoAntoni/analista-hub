@@ -31,8 +31,16 @@ public static class AccentTheme
     /// <summary>Contraste mínimo para o destaque usado como TEXTO (WCAG AA, texto normal).</summary>
     private const double ContrasteAa = 4.5;
 
-    private static UISettings? _ui;
-    private static bool _relogio;                 // loga a próxima aplicação
+    /// <summary>
+    /// Redução de saturação do destaque (pedido do dono em 15/12/2026): parte da saturação do
+    /// Windows e reduz **7%** dela (HSL, fator 0.93). Antes foi testado um teto fixo de 24%, que
+    /// deixou a cor fosca demais — voltou a saturação do sistema e ficou só a redução de 7%.
+    /// </summary>
+    private const double FatorSaturacao = 0.93;
+
+    private static bool _relogio;
+    /// <summary>Quantas instâncias de brush do WinUI foram corrigidas na última aplicação.</summary>
+    public static int AchadosWinUI { get; private set; }                 // loga a próxima aplicação
     private static WinColor? _forcada;            // usado só pelo modo de teste (--accent-sim)
     private static string _ultimoResumo = "";
 
@@ -69,14 +77,10 @@ public static class AccentTheme
     public static WinColor LerDoSistema(out bool reserva)
     {
         reserva = false;
-        try
-        {
-            _ui ??= new UISettings();
-            var c = _ui.GetColorValue(UIColorType.Accent);
-            if (c.A > 0 && (c.R | c.G | c.B) != 0) return WinColor.FromArgb(0xFF, c.R, c.G, c.B);
-        }
-        catch (Exception ex) { AppPaths.Log("acento: UISettings falhou — " + ex.Message); }
 
+        // 1) Registro do DWM primeiro: é onde as Configurações do Windows gravam a cor de destaque e
+        //    a leitura é sempre fresca. A instância de UISettings reaproveitada devolvia a cor ANTIGA
+        //    depois de WM_DWMCOLORIZATIONCOLORCHANGED — era o motivo de o app não acompanhar a troca.
         try
         {
             using var chave = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
@@ -90,6 +94,15 @@ public static class AccentTheme
             }
         }
         catch (Exception ex) { AppPaths.Log("acento: registro do DWM falhou — " + ex.Message); }
+
+        // 2) UISettings com instância NOVA a cada leitura (sem cache entre chamadas).
+        try
+        {
+            var ui = new UISettings();
+            var c = ui.GetColorValue(UIColorType.Accent);
+            if (c.A > 0 && (c.R | c.G | c.B) != 0) return WinColor.FromArgb(0xFF, c.R, c.G, c.B);
+        }
+        catch (Exception ex) { AppPaths.Log("acento: UISettings falhou — " + ex.Message); }
 
         reserva = true;
         return Reserva;
@@ -109,6 +122,9 @@ public static class AccentTheme
         var reserva = false;
         if (_forcada is { } forcada) baseCor = forcada;
         else baseCor = LerDoSistema(out reserva);
+
+        // Ajuste do dono (15/12/2026): mesma matiz e a saturacao do Windows reduzida em 7%.
+        baseCor = ComSaturacaoReduzida(baseCor);
 
         // AA: o destaque é usado como TEXTO sobre o cartão (títulos de seção) e sobre o fundo da
         // página (valor mono). Ajusta a luminosidade mantendo matiz e saturação; se não houver
@@ -144,13 +160,46 @@ public static class AccentTheme
             var pressed = Derivar(ajustada, claro ? -0.20 : +0.22);
 
             var resumo = $"#{CorHex(baseCor)}/tema={(claro ? "claro" : "escuro")}/aa={contraste:0.00}" +
-                     $"/ajustada={(ajustado ? "#" + CorHex(ajustada) : "nao")}";
+                     $"/ajustada={(ajustado ? "#" + CorHex(ajustada) : "nao")}" +
+                     $"/sat={ParaHsl(baseCor).S:0.00}";
 
             SetBrush(ChaveAccent, ajustada);
             SetBrush(ChaveHover, hover);
             SetBrush(ChavePressed, pressed);
             SetBrush(ChaveTexto, sobre);
             SetBrush(ChaveMono, ajustada);
+
+            // UI-006 (cobertura): as MESMAS cores nas chaves que os controles do WinUI usam — sem
+            // isto, ToggleSwitch, botão de destaque, seleção de lista e foco do TextBox ficam na
+            // cor crua do Windows enquanto títulos e ícones seguem a família do HUB.
+            var apagada = ComAlfa(ajustada, 0x66);
+            SetBrush("AccentFillColorDefaultBrush", ajustada);
+            SetBrush("AccentFillColorSecondaryBrush", hover);
+            SetBrush("AccentFillColorTertiaryBrush", pressed);
+            SetBrush("AccentFillColorDisabledBrush", apagada);
+            SetBrush("AccentFillColorSelectedTextBackgroundBrush", ajustada);
+            SetBrush("AccentTextFillColorPrimaryBrush", ajustada);
+            SetBrush("AccentTextFillColorSecondaryBrush", hover);
+            SetBrush("AccentTextFillColorTertiaryBrush", pressed);
+            SetBrush("AccentTextFillColorDisabledBrush", apagada);
+            SetBrush("SystemControlHighlightAccentBrush", ajustada);
+            SetBrush("SystemControlHighlightListAccentLowBrush", ComAlfa(ajustada, 0x99));
+            SetBrush("SystemControlHighlightListAccentMediumBrush", ComAlfa(ajustada, 0xCC));
+
+            foreach (var chaveCor in new[]
+                     {
+                         "SystemAccentColor", "SystemAccentColorLight1", "SystemAccentColorLight2",
+                         "SystemAccentColorLight3", "SystemAccentColorDark1", "SystemAccentColorDark2",
+                         "SystemAccentColorDark3"
+                     })
+                Application.Current.Resources[chaveCor] = ajustada;
+
+            // As chaves de cor acima resolvem bem na CRIAÇÃO do controle, mas o ThemeResource que
+            // aponta para elas não reavalia depois — então os controles já montados (toggle, botão de
+            // destaque, seleção de lista, foco do TextBox) ficavam na cor antiga. Aqui achamos as
+            // INSTÂNCIAS de brush do dicionário do WinUI e trocamos a cor delas: quem já segura a
+            // instância repinta vivo, igual aos tokens do HUB.
+            AplicarNosBrushesDoWinUI(ajustada, hover, pressed, apagada);
 
             if (_relogio || resumo != _ultimoResumo)
             {
@@ -183,6 +232,9 @@ public static class AccentTheme
             contraste = Math.Round(contraste, 2),
             contraste_sistema = Math.Round(Contraste(baseCor, cartao), 2),
             alvo_aa = ContrasteAa,
+            fator_saturacao = FatorSaturacao,
+            brushes_winui_corrigidos = AchadosWinUI,
+            saturacao_efetiva = Math.Round(ParaHsl(ajustada).S, 3),
             texto_sobre_accent = "#" + CorHex(sobre),
             forcada = _forcada is { } f ? "#" + CorHex(f) : null
         }, new JsonSerializerOptions { WriteIndented = true });
@@ -247,6 +299,16 @@ public static class AccentTheme
         return null;
     }
 
+    /// <summary>Mesma cor com outra opacidade.</summary>
+    private static WinColor ComAlfa(WinColor cor, byte alfa) => WinColor.FromArgb(alfa, cor.R, cor.G, cor.B);
+
+    /// <summary>Mesma cor com a saturação reduzida em 7% (<see cref="FatorSaturacao"/>), em HSL.</summary>
+    private static WinColor ComSaturacaoReduzida(WinColor cor)
+    {
+        var (h, s, l) = ParaHsl(cor);
+        return DeHsl(h, Math.Clamp(s * FatorSaturacao, 0, 1), l);
+    }
+
     /// <summary>Variação de luminosidade (delta entre -1 e +1) preservando matiz/saturação.</summary>
     private static WinColor Derivar(WinColor cor, double delta)
     {
@@ -290,6 +352,77 @@ public static class AccentTheme
             return (byte)Math.Round(Math.Clamp(v, 0, 1) * 255);
         }
         return WinColor.FromArgb(0xFF, Byte(h + 1.0 / 3, p, q), Byte(h, p, q), Byte(h - 1.0 / 3, p, q));
+    }
+
+    // ------------------------------------------------------------------ cobertura do WinUI
+
+    private static readonly (string Chave, int Tipo)[] ChavesWinUI =
+    {
+        // tipo: 0 = default, 1 = hover/secondary, 2 = pressed/tertiary, 3 = disabled, 4 = 0x99, 5 = 0xCC
+        ("AccentFillColorDefaultBrush", 0),
+        ("AccentFillColorSecondaryBrush", 1),
+        ("AccentFillColorTertiaryBrush", 2),
+        ("AccentFillColorDisabledBrush", 3),
+        ("AccentFillColorSelectedTextBackgroundBrush", 0),
+        ("AccentTextFillColorPrimaryBrush", 0),
+        ("AccentTextFillColorSecondaryBrush", 1),
+        ("AccentTextFillColorTertiaryBrush", 2),
+        ("AccentTextFillColorDisabledBrush", 3),
+        ("SystemControlHighlightAccentBrush", 0),
+        ("SystemControlHighlightListAccentLowBrush", 4),
+        ("SystemControlHighlightListAccentMediumBrush", 5)
+    };
+
+    private const string ChaveFocoTexto = "TextControlElevationBorderFocusedBrush";
+
+    /// <summary>
+    /// Corrige as instâncias de brush do dicionário do WinUI (que não são as do HUB): os controles
+    /// nativos usam os aliases do framework (ToggleSwitchFillOn → AccentFillColorDefaultBrush etc.),
+    /// resolvidos uma única vez na criação do template.
+    /// </summary>
+    private static void AplicarNosBrushesDoWinUI(WinColor ajustada, WinColor hover, WinColor pressed, WinColor apagada)
+    {
+        try
+        {
+            var res = Application.Current?.Resources;
+            if (res is null) return;
+
+            var valores = new[] { ajustada, hover, pressed, apagada, ComAlfa(ajustada, 0x99), ComAlfa(ajustada, 0xCC) };
+            var achados = 0;
+
+            void Visitar(ResourceDictionary d, int nivel)
+            {
+                if (d is null || nivel > 4) return;
+
+                foreach (var (chave, tipo) in ChavesWinUI)
+                {
+                    if (d.TryGetValue(chave, out var v) && v is SolidColorBrush b)
+                    {
+                        b.Color = valores[tipo];
+                        achados++;
+                    }
+                }
+
+                if (d.TryGetValue(ChaveFocoTexto, out var foco) && foco is LinearGradientBrush gradiente)
+                {
+                    foreach (var parada in gradiente.GradientStops)
+                        if (Math.Abs(parada.Offset - 1.0) < 0.001) parada.Color = ajustada;
+                    achados++;
+                }
+
+                foreach (var tema in d.ThemeDictionaries.Values)
+                    if (tema is ResourceDictionary td) Visitar(td, nivel + 1);
+
+                foreach (var mesclado in d.MergedDictionaries)
+                    Visitar(mesclado, nivel + 1);
+            }
+
+            foreach (var mesclado in res.MergedDictionaries)
+                Visitar(mesclado, 0);
+
+            AchadosWinUI = achados;
+        }
+        catch (Exception ex) { AppPaths.Log("acento: cobertura do WinUI falhou — " + ex.Message); }
     }
 
     // ------------------------------------------------------------------ recursos
@@ -345,7 +478,9 @@ public sealed class AccentWatcher : IDisposable
             }
             catch (Exception ex) { AppPaths.Log("acento: evento " + qual + " — " + ex.Message); }
         }
-        return Native.DefWindowProc(hWnd, msg, wParam, lParam);
+        // DefSubclassProc (não DefWindowProc): a corrente de subclasses desta janela também leva o
+        // WM_HOTKEY para o HotkeyService.
+        return Native.DefSubclassProc(hWnd, msg, wParam, lParam);
     }
 
     public void Dispose() => Native.RemoveWindowSubclass(_hwnd, _proc, (UIntPtr)SubclassId);

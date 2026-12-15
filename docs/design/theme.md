@@ -23,6 +23,23 @@ Quem calcula e grava: `Services/AccentTheme.cs` (`Apply`). Quem consome **nunca*
 código. Como o brush é uma instância única e mutável, trocar `Brush.Color` repinta os elementos já
 montados — não é preciso reconstruir a tela.
 
+## 1.1 Saturação (15/12/2026)
+
+O HUB mantém a **matiz** do destaque do Windows e reduz a saturação (HSL) em **7%**
+(`AccentTheme.FatorSaturacao = 0.93`); o ajuste de contraste AA continua valendo depois disso. Um
+teto fixo de 24% foi testado antes e deixou a cor fosca demais — voltou-se à saturação do sistema
+menos os 7%. A saturação efetiva aparece em `--accent` (`fator_saturacao`, `saturacao_efetiva`).
+
+## 1.2 Cobertura dos controles do WinUI
+
+Os controles nativos (botão de destaque, ToggleSwitch, RadioButton, CheckBox, seleção de lista,
+hyperlink, progresso, foco do TextBox) não usam os tokens do HUB: eles puxam `AccentFillColor*Brush`,
+`AccentTextFillColor*Brush` e `SystemAccentColor*` do dicionário do WinUI. O HUB assume essas chaves:
+declara em `App.xaml` (vale na criação do controle) e `AccentTheme` reescreve as **instâncias de brush
+do próprio framework** a cada mudança de cor (`AplicarNosBrushesDoWinUI`, ~52 instâncias) — é o que
+faz o toggle/botão/seleção acompanharem a cor ajustada **ao vivo**, sem reiniciar. O `--accent` mostra
+quantas instâncias foram corrigidas (`brushes_winui_corrigidos`).
+
 ## 2. Ajuste de contraste (AA)
 
 `AccentTheme.AjustarContraste` mantém matiz e saturação e mexe só na luminosidade até atingir
@@ -65,6 +82,14 @@ HUB (`#3FA7D6`, `AccentTheme.Reserva`) e marca `UsandoReserva` no diagnóstico e
 | `Assets/app.ico` / `app.png` | ícone do produto | **marca** |
 | `AccentFillColorDefaultBrush` e afins (botão `AccentButtonStyle`, indicador de seleção do menu, `ToggleSwitch` ligado) | controles do WinUI | o WinUI já usa a cor de destaque do Windows e calcula o par fundo/texto dele; sobrescrever com o nosso tom ajustado quebraria o contraste que o próprio controle escolhe |
 | ícone da bandeja/Windows, avatar | sistema | **terceiros** |
+
+## 5.1 Exceção: toggle da lista de ferramentas (15/12/2026)
+
+O `ToggleSwitch` de cada item do menu lateral **não** segue o destaque: usa o cinza dos subtítulos
+(`HubNavToggleOn` = `TextFillColorSecondary`: `#C5FFFFFF` no escuro, `#9E000000` no claro) e o texto
+da página no botão. Sobrescrito só no `DataTemplate` do item (`ToggleSwitch.Resources` →
+`ToggleSwitchFillOn*`, `ToggleSwitchStrokeOn*`, `ToggleSwitchKnobFillOn*`); os demais `ToggleSwitch`
+do app continuam na cor de destaque.
 
 ## 6. Títulos de seção
 
