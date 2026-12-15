@@ -12,8 +12,8 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- cabeçalho -->
-        <Grid Grid.Row="0" Padding="18,14,18,2" ColumnSpacing="10">
+        <!-- cabeçalho (UI-007: arrasta a janela) -->
+        <Grid x:Name="DragBar" Grid.Row="0" Padding="18,14,18,2" ColumnSpacing="10" Background="Transparent">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -79,9 +79,9 @@
                                         Background="{StaticResource HubAccentBrush}" VerticalAlignment="Center">
                                     <StackPanel Spacing="1">
                                         <TextBlock Text="SIGLA ANATEL" FontSize="7" FontWeight="SemiBold"
-                                                   Foreground="#99000000" />
+                                                   Foreground="{StaticResource HubTextOnAccentBrush}" Opacity="0.7" />
                                         <TextBlock Text="{Binding Sigla}" FontFamily="Consolas" FontSize="12.5"
-                                                   FontWeight="Bold" Foreground="#0D1117" />
+                                                   FontWeight="Bold" Foreground="{StaticResource HubTextOnAccentBrush}" />
                                     </StackPanel>
                                 </Border>
                             </Grid>

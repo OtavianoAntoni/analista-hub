@@ -40,9 +40,11 @@ public static class SseExtras
         {
             painel.Children.Add(new TextBlock
             {
-                Text = "Dados extras",
+                // UI-006: cabeçalho de seção — caixa alta e cor de destaque (token).
+                Text = "DADOS EXTRAS",
                 FontSize = 12,
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = (Microsoft.UI.Xaml.Media.Brush)Microsoft.UI.Xaml.Application.Current.Resources["HubAccentBrush"],
                 Margin = new Thickness(0, 0, 0, 2)
             });
         }

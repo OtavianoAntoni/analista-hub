@@ -52,6 +52,10 @@ o analista. Use as flags de estado, que rodam depois do primeiro frame:
 | `--extras on\|off` | liga/desliga os "comentários extras" (CFG-005) **antes** de montar a página |
 | `--scroll <px>` | rola a página antes da captura (as páginas de ferramenta são mais altas que a janela) |
 | `--sse [termo]` | painel da Consulta SSE, opcionalmente com o termo já digitado |
+| `--accent-sim "#RRGGBB"` | força a cor de destaque do Windows (UI-006) **antes** de montar a janela — prova o token e o ajuste AA sem mexer na cor do Windows do dono |
+| `--whatsnew-ui` | abre o diálogo "O que mudou" (resumo público) para captura (UPD-012) |
+| `--md-preview <arquivo>` | abre o mesmo diálogo com um markdown qualquer — prova headings/código/link/HTML literal |
+| `--query <termo>` | digita o termo na busca rápida pelo mesmo caminho da digitação (HUD) |
 | `--preview-toast` | aviso flutuante de exemplo |
 
 `--extras` é aplicado antes da janela existir: a página é construída na criação, então mudar o estado

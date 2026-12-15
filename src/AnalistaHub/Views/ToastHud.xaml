@@ -13,8 +13,8 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- cabeçalho -->
-        <Grid Grid.Row="0">
+        <!-- cabeçalho (UI-007: arrasta a janela) -->
+        <Grid x:Name="DragBar" Grid.Row="0" Background="Transparent">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />

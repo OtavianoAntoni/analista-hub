@@ -86,6 +86,11 @@ internal static class Native
     public const uint MOD_SHIFT = 0x0004;
     public const uint MOD_WIN = 0x0008;
     public const int WM_HOTKEY = 0x0312;
+    /// <summary>UI-006: avisos de mudança do tema/cor de destaque do Windows (sem polling).</summary>
+    public const uint WM_SETTINGCHANGE = 0x001A;
+    public const uint WM_THEMECHANGED = 0x031A;
+    /// <summary>Enviado a todas as janelas quando a cor de destaque/colorização muda.</summary>
+    public const uint WM_DWMCOLORIZATIONCOLORCHANGED = 0x0320;
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     public delegate IntPtr SubclassProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam, UIntPtr uIdSubclass, IntPtr dwRefData);

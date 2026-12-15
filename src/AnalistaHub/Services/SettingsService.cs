@@ -68,6 +68,15 @@ public sealed class AppSettings
     public bool HudCloseOnClickOutside { get; set; } = true;
 
     /// <summary>
+    /// UI-007: lembrar a posição arrastada do aviso de resultado e do painel de consulta entre
+    /// sessões. Desligado (padrão), cada popup abre na posição padrão.
+    /// </summary>
+    public bool RememberPopupPosition { get; set; }
+
+    /// <summary>UI-007: chave do popup → "x,y" em pixels físicos da tela (gravado com a opção ligada).</summary>
+    public Dictionary<string, string> PopupPositions { get; set; } = new();
+
+    /// <summary>
     /// CFG-004 (2.3): o que o clique ESQUERDO no ícone da bandeja faz — "window" (padrão, abre a
     /// janela principal) ou "search" (abre a busca rápida). Duplo clique espelha esta escolha.
     /// </summary>

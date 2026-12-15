@@ -19,7 +19,6 @@
                     <SolidColorBrush x:Key="HubCardBackground" Color="#FF23252F" />
                     <SolidColorBrush x:Key="HubStroke" Color="#33FFFFFF" />
                     <SolidColorBrush x:Key="HubSubtleStroke" Color="#3CFFFFFF" />
-                    <SolidColorBrush x:Key="HubMonoValue" Color="#FF9CE8FF" />
                     <SolidColorBrush x:Key="HubDimText" Color="#AAFFFFFF" />
                     <SolidColorBrush x:Key="HubOk" Color="#FF6CD68A" />
                     <SolidColorBrush x:Key="HubWarn" Color="#FFE8B84B" />
@@ -33,7 +32,6 @@
                     <SolidColorBrush x:Key="HubCardBackground" Color="#FFFFFFFF" />
                     <SolidColorBrush x:Key="HubStroke" Color="#1F000000" />
                     <SolidColorBrush x:Key="HubSubtleStroke" Color="#3C000000" />
-                    <SolidColorBrush x:Key="HubMonoValue" Color="#FF0A5C7A" />
                     <SolidColorBrush x:Key="HubDimText" Color="#AA000000" />
                     <SolidColorBrush x:Key="HubOk" Color="#FF1B6B3A" />
                     <SolidColorBrush x:Key="HubWarn" Color="#FF8A5A00" />
@@ -42,8 +40,17 @@
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
-            <Color x:Key="HubAccentColor">#FF3FA7D6</Color>
-            <SolidColorBrush x:Key="HubAccentBrush" Color="{StaticResource HubAccentColor}" />
+            <!-- UI-006: cor de destaque do Windows. Regra global (docs/design/theme.md): todo destaque
+                 da interface vem destes tokens — nada de cor literal espalhada.
+                 AccentTheme.Apply() recalcula a família (contraste AA contra o tema ativo) e troca a
+                 cor DESTES brushes em tempo de execução: os elementos já montados seguram a mesma
+                 instância, então a tela viva repinta sem recriar componente. -->
+            <SolidColorBrush x:Key="HubAccentBrush" Color="#FF3FA7D6" />
+            <SolidColorBrush x:Key="HubAccentHoverBrush" Color="#FF5BB7E0" />
+            <SolidColorBrush x:Key="HubAccentPressedBrush" Color="#FF2F8CB4" />
+            <SolidColorBrush x:Key="HubTextOnAccentBrush" Color="#FF0D1117" />
+            <!-- Valor monoespaçado em destaque (serial, cópia): segue a mesma cor de destaque. -->
+            <SolidColorBrush x:Key="HubMonoValue" Color="#FF3FA7D6" />
 
             <Style x:Key="HubDangerButton" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
                 <Setter Property="Background" Value="#FFB4232C" />

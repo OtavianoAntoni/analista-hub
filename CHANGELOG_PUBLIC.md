@@ -3,6 +3,36 @@
 > Resumo para quem usa o app. Uma seção por versão, no máximo ~10 itens, agrupados por tema.
 > Sem ID interno, sem nome de arquivo, sem detalhe técnico — o texto detalhado fica no `PATCHLOG.md`.
 
+## 2.4.4 — 15/12/2026
+
+**Novidades**
+
+- Toda a interface agora segue a **cor de destaque do Windows** — títulos, destaques e ícones — e
+  acompanha a mudança da cor sem precisar reiniciar o aplicativo. Se a cor escolhida deixar o texto
+  difícil de ler, o app ajusta o tom sozinho.
+- Cada ferramenta ganhou um **botão de ligar/desligar no menu lateral**. Desligada, ela sai do
+  Início e da busca rápida, o atalho dela avisa "Ferramenta desativada" e a página fica bloqueada com
+  um botão **Reativar**.
+- O **aviso de resultado** e o **painel da Consulta SSE** podem ser **arrastados** pela barra de
+  cima. Em Configurações → **Janelas** você escolhe se o app deve lembrar onde você deixou cada um.
+- Em Configurações → **Atualizações**, o botão **"O que mudou nesta versão"** agora mostra o texto
+  formatado (títulos, listas e negrito), do mesmo jeito que o aviso que abre depois de atualizar.
+
+**Correções**
+
+- **Atualização que parava no meio do download ("tamanho obtido… esperado…")**: o download agora
+  continua de onde parou e, se o arquivo publicado não bater com as informações da versão, a tela
+  diz o motivo em vez de acusar download incompleto. Quem tentou atualizar para a 2.4.3 vai
+  conseguir agora.
+- O servidor e as credenciais do Consulta SN ficaram mais simples: o campo do servidor **grava com
+  Enter** (ou junto com "Testar conexão"), e o botão **Apagar** remove usuário e senha de uma vez,
+  perguntando antes.
+- O comportamento do atalho virou um **botão único com o nome do estado ao lado** — "Aguardar input"
+  ou "Consultar direto" — com a explicação embaixo. O mesmo desenho vale para o clique no ícone da
+  bandeja.
+- A página do Consulta SN ficou mais limpa: "Como executar", "Arquivos" e os endereços técnicos só
+  aparecem se você ligar **Comentários extras** em Configurações.
+
 ## 2.4.3 — 08/12/2026
 
 **Novidades**

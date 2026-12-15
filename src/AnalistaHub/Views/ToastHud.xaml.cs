@@ -32,6 +32,7 @@ public sealed partial class ToastHud : Window
         UiKit.TryMica(this);
         UiKit.ApplyTheme(RootGrid);
 
+        JanelaArrasto.Habilitar(this, DragBar, "toast");
         RootGrid.PointerEntered += (_, _) => StopTimer();
         RootGrid.PointerExited += (_, _) => { if (!_pinned) StartTimer(_secondsLeft); };
         RootGrid.KeyDown += OnRootKeyDown;
@@ -100,7 +101,8 @@ public sealed partial class ToastHud : Window
         AppWindow.Show();
         Activate();
         ResizeToContent();
-        UiKit.PlaceNearCursor(this, WidthDip, _heightDip);
+        WindowPlacement.Posicionar(this, "toast",
+            () => UiKit.PlaceNearCursor(this, WidthDip, _heightDip));
 
         StartTimer(_secondsLeft);
     }
@@ -137,7 +139,8 @@ public sealed partial class ToastHud : Window
         AppWindow.Show();
         Activate();
         ResizeToContent();
-        UiKit.PlaceNearCursor(this, WidthDip, _heightDip);
+        WindowPlacement.Posicionar(this, "toast",
+            () => UiKit.PlaceNearCursor(this, WidthDip, _heightDip));
     }
 
     /// <summary>Reflete o estado do fluxo no cartão de atualização (rótulo, spinner, legenda).</summary>
@@ -358,6 +361,13 @@ public static class HudController
     {
         try { _ = _hud?.SubmitActiveAsync(); }
         catch (Exception ex) { AppPaths.Log("HudController.Submit: " + ex.Message); }
+    }
+
+    /// <summary>Diagnóstico (CFG-008): digita um termo na busca aberta (ver `--query`).</summary>
+    public static void SearchFor(string termo)
+    {
+        try { _hud?.SearchFor(termo); }
+        catch (Exception ex) { AppPaths.Log("HudController.SearchFor: " + ex.Message); }
     }
 
     /// <summary>Diagnóstico: cicla até a ferramenta pedida pelas mesmas setas da HUD (ver `--cycle`).</summary>

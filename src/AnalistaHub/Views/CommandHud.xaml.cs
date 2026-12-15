@@ -53,7 +53,7 @@ public sealed class ToolRow : System.ComponentModel.INotifyPropertyChanged
             _ => UiKit.Unknown
         });
         Reason = estado.Reason;
-        DotGlyph = estado.Health == ToolHealth.Unknown ? "○" : "●";
+        DotGlyph = estado.Health is ToolHealth.Unknown or ToolHealth.Off ? "○" : "●";
         DotTip = string.IsNullOrWhiteSpace(estado.Detail)
             ? "Clique para testar agora e abrir a configuração"
             : estado.Detail + Environment.NewLine + "Clique para testar agora e abrir a configuração";
@@ -275,6 +275,9 @@ public sealed partial class CommandHud : Window
         RefreshResults(SearchBox.Text);
     }
 
+    /// <summary>Diagnóstico (CFG-008): escreve um termo na busca pelo mesmo caminho da digitação.</summary>
+    public void SearchFor(string termo) => SetSearchText(termo);
+
     /// <summary>Escreve na busca marcando a escrita como do código (o eco não é digitação).</summary>
     private void SetSearchText(string text)
     {
@@ -286,10 +289,16 @@ public sealed partial class CommandHud : Window
     {
         var previousId = (_rows.Count > 0 && ResultsList.SelectedItem is ToolRow prev) ? prev.Tool.Id : null;
 
-        // CFG-001: ferramenta oculta não aparece na busca (segue no menu lateral e na bandeja)
+        // CFG-008: ferramenta DESATIVADA não aparece na busca rápida (decisão de 15/12) — nem no
+        // Início nem no menu da bandeja. Quem liga/desliga é o toggle do menu lateral.
         var matches = App.Catalog.Search(query)
-            .Where(t => !SettingsService.Current.HiddenTools.Contains(t.Id))
+            .Where(t => !ToolVisibility.Desativada(t.Id))
             .ToList();
+
+        // Diagnóstico (CFG-008): o que a busca de fato listou — prova sem UI que a ferramenta
+        // desativada ficou fora.
+        if (!string.IsNullOrWhiteSpace(query))
+            AppPaths.Log($"hud: busca «{query}» — {matches.Count} resultado(s) [{string.Join(", ", matches.Select(m => m.Id))}]");
 
         _rows.Clear();
         foreach (var tool in matches) _rows.Add(new ToolRow(tool));

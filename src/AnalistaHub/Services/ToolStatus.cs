@@ -18,7 +18,12 @@ public enum ToolHealth
     /// <summary>Vermelho: sem comunicação com o serviço.</summary>
     Comm,
     /// <summary>Laranja escuro: credencial vencida (AUTH-001) — exige reautenticar.</summary>
-    Expired
+    Expired,
+    /// <summary>
+    /// CFG-008: ferramenta DESATIVADA no menu lateral. Precedência OFF &gt; config incompleta &gt; OK:
+    /// é o primeiro estado olhado, antes de qualquer checagem local ou de rede.
+    /// </summary>
+    Off
 }
 
 /// <summary>Fotografia do estado, com a descrição breve que a tela mostra e quando foi medida.</summary>
@@ -51,6 +56,11 @@ public static class ToolStatusService
     /// <summary>Estado agora, SEM tocar na rede. É o que as telas usam ao abrir.</summary>
     public static ToolStatusSnapshot Get(ToolManifest tool)
     {
+        // CFG-008: OFF primeiro — nem checagem local, nem credencial, nem veredito de rede.
+        if (ToolVisibility.Desativada(tool.Id))
+            return new ToolStatusSnapshot(ToolHealth.Off, "Ferramenta desativada",
+                "Ativada pelo botão no menu lateral (ou em Reativar na página)", DateTime.Now);
+
         var local = LocalProblem(tool);
         if (local is not null) return local;
 
@@ -88,6 +98,9 @@ public static class ToolStatusService
     /// </summary>
     public static async Task<ToolStatusSnapshot> CheckAsync(ToolManifest tool, CancellationToken ct = default)
     {
+        if (ToolVisibility.Desativada(tool.Id))
+            return Get(tool);
+
         var local = LocalProblem(tool) ?? CredentialAge.Expired(tool);
         if (local is not null)
         {

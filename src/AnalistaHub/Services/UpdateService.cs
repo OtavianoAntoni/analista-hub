@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -473,21 +474,89 @@ public static class UpdateService
                     throw new InvalidDataException("Pacote recusado: o endereço não é HTTPS — " + location);
 
                 using var http = CreateClient();
-                using var resp = await http.GetAsync(location, HttpCompletionOption.ResponseHeadersRead, ct);
-                resp.EnsureSuccessStatusCode();
-                var total = resp.Content.Headers.ContentLength ?? asset.Size;
-                await using (var source = await resp.Content.ReadAsStreamAsync(ct))
-                await using (var target = File.Create(zipPath))
+
+                // UPD-011: baixa com RETOMADA (Range) e confere o tamanho. O caso de campo do 2.4.3
+                // não foi truncamento: o manifesto carregava o tamanho de outra publicação e o
+                // arquivo publicado era outro. Por isso o log guarda URL, código HTTP, headers e
+                // bytes, e a mensagem distingue "faltou byte" de "o manifesto não é deste arquivo".
+                const int maxTentativas = 4;
+                long obtido = 0;
+                for (var tentativa = 1; ; tentativa++)
                 {
-                    var buffer = new byte[81920];
-                    long read = 0;
-                    int n;
-                    while ((n = await source.ReadAsync(buffer, ct)) > 0)
+                    var config = $"{tentativa}/{maxTentativas}";
+                    long progressoAntes = 0;
+                    try
                     {
-                        await target.WriteAsync(buffer.AsMemory(0, n), ct);
-                        read += n;
-                        if (total > 0) progress?.Report(0.85 * Math.Min(1.0, (double)read / total));
+                        using var req = new HttpRequestMessage(HttpMethod.Get, location);
+                        if (obtido > 0) req.Headers.Range = new RangeHeaderValue(obtido, null);
+
+                        using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+
+                        // 416: o que já está em disco é o arquivo inteiro (nada mais a pedir).
+                        if (resp.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable) break;
+                        resp.EnsureSuccessStatusCode();
+
+                        // Se o servidor ignorar o Range e devolver 200 com o arquivo todo, recomeça do
+                        // zero em vez de anexar o arquivo inteiro ao pedaço que já estava em disco.
+                        var anexar = resp.StatusCode == HttpStatusCode.PartialContent && obtido > 0;
+                        if (!anexar) obtido = 0;
+                        progressoAntes = obtido;
+
+                        var bytesResposta = resp.Content.Headers.ContentLength;
+                        var total = bytesResposta is { } contentLength
+                            ? obtido + contentLength
+                            : (asset.Size > 0 ? asset.Size : 0);
+                        var encoding = resp.Content.Headers.ContentEncoding.Count > 0
+                            ? string.Join(",", resp.Content.Headers.ContentEncoding)
+                            : "(nenhum)";
+
+                        AppPaths.Log($"update: download {config} — HTTP {(int)resp.StatusCode} " +
+                                     $"Content-Length={(bytesResposta?.ToString() ?? "(ausente)")} Content-Encoding={encoding} " +
+                                     $"ja_no_disco={obtido} manifesto={asset.Size} url={location}");
+
+                        await using (var source = await resp.Content.ReadAsStreamAsync(ct))
+                        await using (var target = new FileStream(zipPath,
+                            anexar ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None))
+                        {
+                            var buffer = new byte[81920];
+                            int n;
+                            while ((n = await source.ReadAsync(buffer, ct)) > 0)
+                            {
+                                await target.WriteAsync(buffer.AsMemory(0, n), ct);
+                                obtido += n;
+                                if (total > 0) progress?.Report(0.85 * Math.Min(1.0, (double)obtido / total));
+                            }
+                        }
                     }
+                    catch (Exception ex) when (tentativa < maxTentativas && !ct.IsCancellationRequested)
+                    {
+                        // Conexão que cai no meio do corpo chega como exceção (com Content-Length
+                        // anunciado): guarda o que já está em disco e retoma com Range.
+                        AppPaths.Log($"update: download {config} interrompido — {ex.Message} " +
+                                     $"(bytes_no_arquivo={obtido}) — retomando com Range");
+                        await Task.Delay(400, ct);
+                        continue;
+                    }
+
+                    AppPaths.Log($"update: download {config} terminou — bytes_no_arquivo={obtido} " +
+                                 $"manifesto={asset.Size} url={location}");
+
+                    if (asset.Size <= 0 || obtido >= asset.Size) break;
+                    if (tentativa >= maxTentativas) break;
+                    // Nada a mais para pedir (servidor entregou 0 byte a mais): insistir só
+                    // gastaria tempo — o manifesto é de outro arquivo. Sai para a conferência.
+                    if (obtido == progressoAntes && !ct.IsCancellationRequested) break;
+                    // ficou curto: a próxima volta pede só o restante, com Range
+                }
+
+                if (asset.Size > 0 && obtido != asset.Size)
+                {
+                    var obtidoMb = (double)obtido / 1048576;
+                    var alvoMb = (double)asset.Size / 1048576;
+                    throw new InvalidDataException(
+                        $"Download interrompido em {obtidoMb:0.0}/{alvoMb:0.0} MB — o arquivo publicado tem " +
+                        $"{obtido} bytes e o manifesto pede {asset.Size} bytes. Se o arquivo estiver completo, " +
+                        "o manifesto é de outra publicação (releia o canal).");
                 }
             }
 

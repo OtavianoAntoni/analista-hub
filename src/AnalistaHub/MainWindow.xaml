@@ -21,7 +21,7 @@
             <StackPanel Padding="20,18,20,10" Spacing="2">
                 <StackPanel Orientation="Horizontal" Spacing="10">
                     <Border Width="30" Height="30" CornerRadius="8" Background="{StaticResource HubAccentBrush}">
-                        <FontIcon Glyph="&#xE8A7;" FontSize="15" Foreground="#FF10131C"
+                        <FontIcon Glyph="&#xE8A7;" FontSize="15" Foreground="{StaticResource HubTextOnAccentBrush}"
                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <TextBlock Text="Analista Hub" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -37,12 +37,22 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <ContentControl Content="{Binding IconVisual}" Width="22" Height="22"
                                             HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                             VerticalAlignment="Center" />
                             <TextBlock Grid.Column="1" Text="{Binding Title}" Margin="10,0,0,0" FontSize="14"
                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <!-- CFG-008: liga/desliga a ferramenta — botão SEM texto, na margem direita.
+                                 Tapped marcado como tratado para o clique não trocar a seleção do menu. -->
+                            <ToggleSwitch Grid.Column="2" IsOn="{Binding Ativa, Mode=TwoWay}"
+                                          OnContent="" OffContent="" MinWidth="0" Width="42"
+                                          VerticalAlignment="Center" Tag="{Binding ToolId}"
+                                          Visibility="{Binding ToggleVisibility}"
+                                          AutomationProperties.Name="{Binding Title}"
+                                          Tapped="OnNavToggleTapped"
+                                          Toggled="OnNavVisibilityToggled" />
                         </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>
@@ -69,8 +79,21 @@
         </Grid>
 
         <!-- conteúdo -->
-        <ScrollViewer Grid.Column="1" x:Name="ContentScroll" VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="ContentPanel" Padding="30,24,30,30" Spacing="14" />
-        </ScrollViewer>
+        <Grid Grid.Column="1">
+            <ScrollViewer x:Name="ContentScroll" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ContentPanel" Padding="30,24,30,30" Spacing="14" />
+            </ScrollViewer>
+            <!-- CFG-008: ferramenta desativada — filtro preto 30% (0x4D) sobre a página, com o
+                 rótulo e o botão de reativar. Fica FORA do ScrollViewer para cobrir a área visível. -->
+            <Border x:Name="VeilDesativada" Background="#4D000000" Visibility="Collapsed">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
+                    <TextBlock Text="Ferramenta desativada" FontSize="17" FontWeight="SemiBold"
+                               Foreground="White" HorizontalAlignment="Center" />
+                    <HyperlinkButton Content="Reativar" Click="OnReativarToolClick"
+                                     Foreground="{StaticResource HubAccentBrush}"
+                                     HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

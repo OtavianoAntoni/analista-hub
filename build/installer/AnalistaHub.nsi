@@ -753,18 +753,57 @@ SectionEnd
 
 ; ------------------------------------------------------------------ download
 
+; UPD-011: relê o manifesto do canal quando o arquivo baixado não confere com os valores em mãos
+; (o asset pode ter sido reenviado depois da publicação, ou o build trouxe valores embutidos de
+; outra publicação). Só aceita o manifesto novo se for da MESMA versão; senão mantém o que tinha.
+Function RelerManifestoDoCanal
+  ; ATENÇÃO: LerManifesto mexe em $0..$3 (e em $1 via Rodar), então a cópia dos valores
+  ; antigos vai para registradores $R, que ele não toca.
+  StrCpy $R0 $UrlPacote
+  StrCpy $R1 $HashEsperado
+  StrCpy $R3 $BytesEsperados
+  StrCpy $R5 $VersaoCanal
+
+  StrCpy $CanalAtual "${CHANNEL}"
+  StrCpy $UrlPacote ""
+  StrCpy $HashEsperado ""
+  StrCpy $BytesEsperados 0
+  Call LerManifesto
+  ${If} $UrlPacote == ""
+    StrCpy $CanalAtual "${CHANNEL_FALLBACK}"
+    Call LerManifesto
+  ${EndIf}
+
+  ${If} $UrlPacote == ""
+  ${OrIf} $VersaoCanal != $R5
+  ${OrIf} $BytesEsperados <= 0
+    StrCpy $UrlPacote $R0
+    StrCpy $HashEsperado $R1
+    StrCpy $BytesEsperados $R3
+    StrCpy $VersaoCanal $R5
+  ${Else}
+    StrCpy $CanalUsado $CanalAtual
+  ${EndIf}
+FunctionEnd
+
 Function BaixarPacote
+  baixar_de_novo:
   StrCpy $FalhouDownload 0
   Delete "$ZipPath"
 
   ; curl é retomável (-C -): cada chamada baixa por até 8 s e a seguinte continua de onde parou.
   ; Assim a barra do PRÓPRIO wizard mostra o progresso, sem plugin externo e sem janela de console.
+  ; UPD-011: -w resume a última resposta (código HTTP, bytes e headers) para o log; $R2 guarda
+  ; esse resumo para a conferência final.
   StrCpy $3 0
   StrCpy $9 0
+  StrCpy $R2 ""
+  StrCpy $R4 0            ; vezes que o curl disse "terminei" com arquivo menor que o manifesto
   ${Do}
-    Push '"$SYSDIR\curl.exe" -sS -L -C - --max-time 8 --connect-timeout 15 -o "$ZipPath" "$UrlPacote"'
+    Push '"$SYSDIR\curl.exe" -sS -L -C - --max-time 8 --connect-timeout 15 -w "http=%{http_code} bytes=%{size_download} headers=%{header_json}" -o "$ZipPath" "$UrlPacote"'
     Call RodarCodigo
     Pop $4
+    StrCpy $R2 $SaidaComando
     Push "$ZipPath"
   Call TamanhoDoArquivo
   Pop $5
@@ -794,19 +833,31 @@ Function BaixarPacote
 
     ${If} $4 == "0"
     ${AndIf} $5 > 0
-      ${Break}
-    ${EndIf}
-
-    ; 28/33/56 = transferência parcial (retomável); 0 com arquivo vazio = nada ainda
-    ${If} $4 != "28"
-    ${AndIf} $4 != "33"
-    ${AndIf} $4 != "56"
-    ${AndIf} $4 != "0"
-      DetailPrint "curl devolveu $4 (verifique proxy/conexão)"
-      Push "ERRO: curl devolveu $4 (bytes=$5 de $BytesEsperados): $SaidaComando"
-      Call EscreverLog
-      Pop $R9
-      ${Break}
+      ; UPD-011: curl=0 quer dizer "o servidor terminou de entregar". Só encerra o laço quando o
+      ; arquivo alcança o tamanho do manifesto; se o servidor fechar antes, retoma com Range até
+      ; 3 vezes em vez de desistir na primeira.
+      ${If} $BytesEsperados <= 0
+        ${Break}
+      ${EndIf}
+      ${If} $5 >= $BytesEsperados
+        ${Break}
+      ${EndIf}
+      IntOp $R4 $R4 + 1
+      ${If} $R4 >= 3
+        ${Break}
+      ${EndIf}
+    ${Else}
+      ; 28/33/56 = transferência parcial (retomável); 0 com arquivo vazio = nada ainda
+      ${If} $4 != "28"
+      ${AndIf} $4 != "33"
+      ${AndIf} $4 != "56"
+      ${AndIf} $4 != "0"
+        DetailPrint "curl devolveu $4 (verifique proxy/conexão)"
+        Push "ERRO: curl devolveu $4 (bytes=$5 de $BytesEsperados): $SaidaComando"
+        Call EscreverLog
+        Pop $R9
+        ${Break}
+      ${EndIf}
     ${EndIf}
 
     IntOp $9 $9 + 1
@@ -820,17 +871,57 @@ Function BaixarPacote
   Push "$ZipPath"
   Call TamanhoDoArquivo
   Pop $5
-  Push "download: obtido=$5 esperado=$BytesEsperados (curl=$4)"
+  ; UPD-011: log com URL, bytes recebidos, código HTTP e headers da última resposta.
+  Push "download: obtido=$5 esperado=$BytesEsperados (curl=$4) versao=$VersaoCanal"
   Call EscreverLog
   Pop $R9
-  ${If} $5 == 0
-    StrCpy $FalhouDownload 1
-  ${EndIf}
+  Push "download: url=$UrlPacote"
+  Call EscreverLog
+  Pop $R9
+  Push "download: resposta $R2"
+  Call EscreverLog
+  Pop $R9
+
+  ; UPD-011: tamanho divergente = manifesto de outra publicação (asset reenviado à mão, ou
+  ; valores embutidos no build que já não valem). Relê o manifesto do canal UMA vez antes de
+  ; acusar erro — o download em si pode estar completo e correto.
   ${If} $BytesEsperados > 0
   ${AndIf} $5 != $BytesEsperados
-    DetailPrint "tamanho obtido: $5 bytes; esperado: $BytesEsperados"
-    StrCpy $FalhouDownload 1
+    Push "download: tamanho divergente (obtido=$5 esperado=$BytesEsperados) — relendo o manifesto do canal"
+    Call EscreverLog
+    Pop $R9
+    Call RelerManifestoDoCanal
+    Push "$ZipPath"
+    Call TamanhoDoArquivo
+    Pop $5
+    Push "download: manifesto relido — obtido=$5 esperado=$BytesEsperados sha=$HashEsperado url=$UrlPacote"
+    Call EscreverLog
+    Pop $R9
   ${EndIf}
+
+  StrCpy $R5 ""
+  ${If} $5 == 0
+    StrCpy $FalhouDownload 1
+    StrCpy $R5 "nenhum byte recebido"
+  ${ElseIf} $BytesEsperados > 0
+  ${AndIf} $5 != $BytesEsperados
+    StrCpy $FalhouDownload 1
+    StrCpy $R5 "o arquivo publicado tem $5 bytes e o manifesto pede $BytesEsperados"
+    DetailPrint "tamanho obtido: $5 bytes; esperado: $BytesEsperados"
+  ${EndIf}
+
+  ${If} $FalhouDownload != 1
+    Return
+  ${EndIf}
+
+  ; UPD-011: "Tentar novamente" (MB_RETRYCANCEL) relê o manifesto e retoma do ponto atual.
+  ; Em instalação silenciosa (/S) não há caixa de diálogo: nenhuma pergunta pode travar o
+  ; instalador desassistido — segue direto para o abort do Section.
+  IfSilent falha_sem_balao
+  IntOp $R6 $5 / 1048576
+  IntOp $R7 $BytesEsperados / 1048576
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Download interrompido em $R6/$R7 MB — motivo: $R5.$\r$\n$\r$\nTentar novamente relê o manifesto do canal e continua de onde parou." IDRETRY baixar_de_novo
+  falha_sem_balao:
 FunctionEnd
 
 Function ConferirHash
@@ -845,8 +936,14 @@ Function ConferirHash
     StrCpy $FalhouDownload 1
     DetailPrint "hash esperado: $HashEsperado"
     DetailPrint "hash obtido:   $1"
+    Push "hash: NAO confere — esperado=$HashEsperado obtido=$1"
+    Call EscreverLog
+    Pop $R9
   ${Else}
     DetailPrint "SHA-256 confere: $HashEsperado"
+    Push "hash: SHA-256 confere ($HashEsperado)"
+    Call EscreverLog
+    Pop $R9
   ${EndIf}
 FunctionEnd
 

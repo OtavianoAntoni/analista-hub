@@ -42,6 +42,18 @@ verificável em `config.local.json` e impede os dois de divergirem.
   `PendingUpdateVersion`, `NotifiedUpdateVersion` e o resultado em cache.
 - `UpdateFeedUrl` em `settings.json` (endereço fixo, legado) **desliga** a consulta por canal; o log
   avisa quando ele está presente.
+- **Asset publicado é imutável** (`UPD-011`). O pacote é self-contained e **não é reprodutível byte a
+  byte**: cada build da mesma tag gera outro zip, de outro tamanho. A release tem quatro peças que
+  precisam contar a mesma história — o zip, o `latest.json` do release, o `<zip>.sha256` e o
+  `latest.json` da branch do canal — e elas só nascem juntas na mesma execução do `release.yml`.
+  **Nunca** reenvie um asset à mão (`gh release upload --clobber`): o zip de um build com o manifesto
+  e o `.sha256` de outro é exatamente o que quebrou o `v2.4.3` (o instalador baixava 85852601 bytes e
+  esperava 86453998). Precisa republicar? Rode o workflow de novo (`workflow_dispatch`), que recria a
+  release inteira.
+- **Gate de coerência**: o job termina conferindo o que ficou publicado — `build/check-release.ps1`
+  compara zip × manifesto do release × `.sha256` × manifesto da branch e **falha** se discordarem.
+  Rodar à mão em qualquer release publicada:
+  `powershell -File build\check-release.ps1 -Tag v2.4.3`.
 
 ## 4. Diagnóstico (sem abrir a tela)
 
@@ -114,6 +126,11 @@ curl.exe -s -o NUL -w "%{http_code}`n" https://gitlab.com/<grupo>/<repo>/-/raw/b
 
 ```
 python build/test-canal-update.py [--exe <AnalistaHub.exe>]
+python build/test-update-flow.py [--exe <AnalistaHub.exe>]     # UPD-006: verificando → instalando
+python build/test-upd011-app.py                                # UPD-011: retomada (Range) e manifesto divergente
+python build/test-upd011-installer.py <Setup.exe> reread|abort # UPD-011: o mesmo, no instalador (/S)
+python build/repro-upd011.py <url> <tamanho> <rotulo>          # laço do curl do instalador, com log por tentativa
+powershell -File build\check-release.ps1 -Tag v2.4.3           # coerência do que está publicado
 ```
 
 Sobe um servidor HTTP local imitando GitHub e GitLab e roda o app em modo CLI com dados de teste

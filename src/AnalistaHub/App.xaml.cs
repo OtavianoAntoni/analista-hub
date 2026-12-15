@@ -14,6 +14,8 @@ public partial class App : Application
     public static ToolCatalog Catalog { get; private set; } = new();
     public static MainWindow? MainWin { get; private set; }
     public static HotkeyService? Hotkey { get; private set; }
+    /// <summary>UI-006: observador da cor de destaque (mantido vivo; ver AccentTheme.Watch).</summary>
+    public static AccentWatcher? AccentWatcher_ { get; private set; }
     public static TrayIcon? Tray { get; set; }
 
     /// <summary>Verdadeiro só quando o usuário manda sair pelo menu — aí o X não esconde, fecha.</summary>
@@ -73,6 +75,16 @@ public partial class App : Application
         var cliArgs = Environment.GetCommandLineArgs().Skip(1).ToArray();
         if (cliArgs.Contains("--skip-scripts")) ToolCatalog.IgnoreMissingScripts = true;
 
+        // UI-006 (modo de teste): --accent-sim "#RRGGBB" força a cor de destaque antes de montar a
+        // janela — é como a prova visual confere o token sem trocar a cor do Windows do dono.
+        var accentSim = Array.IndexOf(cliArgs, "--accent-sim");
+        if (accentSim >= 0 && accentSim + 1 < cliArgs.Length &&
+            AccentTheme.TryParse(cliArgs[accentSim + 1], out var accentForcada))
+        {
+            AccentTheme.Forcar(accentForcada);
+            AppPaths.Log($"acento: cor forçada em teste (--accent-sim {cliArgs[accentSim + 1]})");
+        }
+
         // Verificação de UI (docs/MODO-DE-TESTE.md): --extras on|off fixa o estado de CFG-005 ANTES da
         // janela ser montada — a página é construída na criação, então aplicar depois não teria efeito.
         var extrasIndex = Array.IndexOf(cliArgs, "--extras");
@@ -131,7 +143,7 @@ public partial class App : Application
         // Primeira execução (ou pasta de dados apagada): o arquivo de configuração local nasce com
         // as chaves que o catálogo pediu, para o usuário só preencher — e a ferramenta já aponta o
         // que falta em vez de falar em "erro de comunicação" (NET-003).
-        LocalConfig.EnsureTemplate(LocalConfig.Faltando);
+        LocalConfig.EnsureTemplate(LocalConfig.Faltando.Where(k => !ToolVisibility.ChaveDesativada(k)));
 
         // NET-005: a descoberta da lista de NMs pode tocar um share (UNC morto pendura File.Exists).
         // Carrega fora do thread da interface para a janela abrir na hora mesmo com a pasta da equipe
@@ -147,6 +159,10 @@ public partial class App : Application
         });
 
         CreateKeeperWindow();
+
+        // UI-006: destaque do Windows antes de montar a janela (os títulos de seção já nascem com a
+        // cor certa). Depois disso quem troca a cor é o evento do Windows, não um timer.
+        AccentTheme.Apply("inicio");
 
         MainWin = new MainWindow();
 
@@ -178,6 +194,18 @@ public partial class App : Application
         // No modo de teste isso não roda: uma janela a mais atrapalharia a captura.
         if (!AppPaths.ModoDeTeste) SchedulePublicWhatsNew();
 
+        // UPD-012 (modo de teste): previa de um markdown qualquer no mesmo dialogo do "O que mudou".
+        var mdIdx = Array.IndexOf(cliArgs, "--md-preview");
+        if (mdIdx >= 0 && mdIdx + 1 < cliArgs.Length)
+        {
+            var arquivoMd = cliArgs[mdIdx + 1];
+            After(900, () => MainWin?.ShowMarkdownPreview(arquivoMd));
+        }
+
+        // UPD-012 (modo de teste): abre o "O que mudou" (resumo publico) para a captura da janela.
+        if (cliArgs.Contains("--whatsnew-ui"))
+            After(900, () => MainWin?.ShowPublicWhatsNew());
+
         if (cliArgs.Contains("--preview-toast"))
         {
             // usado só em teste: mostra um aviso de exemplo sem consultar nada
@@ -193,6 +221,9 @@ public partial class App : Application
         Hotkey = new HotkeyService(hwnd);
         Hotkey.Pressed += () => HudController.Toggle();
         Hotkey.ToolPressed += OnToolHotkey;
+        // UI-006: observador da cor de destaque do Windows (WM_DWMCOLORIZATIONCOLORCHANGED e
+        // companhia). Guardado em campo para o delegate não ser coletado.
+        AccentWatcher_ = AccentTheme.Watch(MainWin);
 
         if (AppPaths.ModoDeTeste)
         {
@@ -325,6 +356,15 @@ public partial class App : Application
             // teste/diagnóstico: abre a HUD; com um id depois da flag, já nos campos da ferramenta
             var alvo = cliArgs.SkipWhile(a => a != "--hud").Skip(1).FirstOrDefault(a => !a.StartsWith("--"));
             After(900, () => HudController.Show(alvo));
+
+            // CFG-008: "--query <termo>" digita na busca pelo mesmo caminho da digitação — prova
+            // que a ferramenta desativada não aparece na lista.
+            var queryIdx = Array.IndexOf(cliArgs, "--query");
+            if (queryIdx >= 0 && queryIdx + 1 < cliArgs.Length)
+            {
+                var termo = cliArgs[queryIdx + 1];
+                After(1400, () => HudController.SearchFor(termo));
+            }
 
             // NET-001: com "--fill <valor>", o primeiro campo recebe o texto pelo MESMO caminho da
             // digitação (TextChanged → ping). Evita teclado sintético na máquina de quem trabalha.
@@ -602,7 +642,7 @@ public partial class App : Application
     {
         var items = new List<TrayMenuItem>();
 
-        foreach (var tool in Catalog.Tools.Where(t => !t.IsBroken))
+        foreach (var tool in Catalog.Tools.Where(t => !t.IsBroken && !ToolVisibility.Desativada(t.Id)))
             items.Add(TrayMenuItem.Tool(tool.Name, () => OpenTool(tool.Id)));
 
         if (items.Count > 0) items.Add(TrayMenuItem.Separator());
@@ -823,6 +863,15 @@ public partial class App : Application
         {
             var tool = Catalog?.Find(toolId);
             if (tool is null || tool.IsBroken) { AppPaths.Log($"atalho: ferramenta {toolId} indisponível"); return; }
+
+            // CFG-008: atalho de ferramenta desativada avisa e NÃO consulta (decisão de 15/12).
+            if (ToolVisibility.Desativada(tool.Id))
+            {
+                AppPaths.Log($"atalho {tool.Id}: ferramenta desativada — nada executado");
+                Views.ToastController.ShowFailure(tool, "Ferramenta desativada",
+                    "Ligue de novo no botão ao lado dela, no menu lateral.");
+                return;
+            }
 
             if (tool.IsDataset) { Views.SsePanelController.Open(); return; }
 

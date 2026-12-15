@@ -79,6 +79,13 @@ public static class ToolRunner
                 ToolCatalog.DicaScriptAusente(),
                 "", "", -1, sw.Elapsed, false);
 
+        // CFG-008: ferramenta desativada não é invocada por caminho nenhum. Mesmo lugar do bloqueio
+        // de credencial vencida: aqui é o caminho único de execução.
+        if (ToolVisibility.Desativada(tool.Id))
+            return new RunResult(false, "",
+                "Ferramenta desativada — ligue de novo no botão ao lado dela, no menu lateral.",
+                "", "", -1, sw.Elapsed, false);
+
         // AUTH-001: credencial vencida bloqueia a ferramenta até reautenticar. Fica aqui porque este
         // é o caminho único de execução (busca rápida, Início, atalho, painel) — bloquear em cada
         // chamador deixaria um caminho aberto.

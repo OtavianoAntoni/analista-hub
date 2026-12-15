@@ -81,6 +81,7 @@ public sealed partial class ConsultaSseWindow : Window
         UiKit.TryMica(this);
         UiKit.ApplyTheme(RootGrid);
 
+        JanelaArrasto.Habilitar(this, DragBar, "consulta-sse");
         ResultsList.ItemsSource = _rows;
         SearchBox.TextChanged += (_, _) => Refresh();
         SearchBox.KeyDown += OnSearchKeyDown;
@@ -178,7 +179,8 @@ public sealed partial class ConsultaSseWindow : Window
             SearchBox.Text = query ?? "";
             Refresh();
 
-            UiKit.PlaceHud(this, WidthDip, HeightDip);
+            WindowPlacement.Posicionar(this, "consulta-sse",
+                () => UiKit.PlaceHud(this, WidthDip, HeightDip));
             AppWindow.Show();
             Activate();
             UiKit.ForceForeground(this);

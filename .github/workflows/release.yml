@@ -28,6 +28,13 @@ on:
 permissions:
   contents: write
 
+# UPD-011: uma publicação por vez. Duas execuções da mesma tag correndo juntas (push + dispatch,
+# ou re-run) deletavam e recriavam a release ao mesmo tempo e deixavam zip × manifesto × .sha256
+# de execuções diferentes na mesma release.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: windows-latest
@@ -168,3 +175,15 @@ jobs:
           git push origin $canal
           if ($LASTEXITCODE -ne 0) { throw "push para '$canal' recusado — verifique protecao de branch" }
           Write-Host "manifesto publicado na branch $canal (commit $(git rev-parse --short HEAD))"
+
+      # UPD-011: gate de coerencia do que ficou publicado. A release tem quatro pecas que precisam
+      # contar a mesma historia (zip, latest.json do release, <zip>.sha256 e o manifesto da branch);
+      # o v2.4.3 saiu com o zip reenviado a mao e as outras tres ficaram do build anterior.
+      - name: Conferir a coerencia do que foi publicado
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Start-Sleep -Seconds 3   # deixa o push do manifesto aparecer na API
+          ./build/check-release.ps1 -Tag '${{ steps.v.outputs.tag }}' -Branch '${{ steps.v.outputs.channel }}'
+          if ($LASTEXITCODE -ne 0) { throw "release incoerente: zip x manifesto x .sha256 x branch discordam (UPD-011)" }

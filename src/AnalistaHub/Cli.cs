@@ -27,7 +27,7 @@ public static class Cli
         args.Length > 0 && args[0] is "--list-tools" or "--test" or "--probe" or "--version" or "--help"
             or "--set-cred" or "--clear-cred" or "--set-trigger" or "--validate-cred" or "--check-tools"
             or "--try-hotkey" or "--whatsnew" or "--hotkeys" or "--ping" or "--ping-sim" or "--tool-status"
-            or "--diagnostico"
+            or "--diagnostico" or "--accent" or "--tool-visibility"
             or "--check-update" or "--download-update" or "--apply-update" or "--update-flow"
             or "--update-channels" or "--set-channel"
             or "--set-rede-path" or "--sign-tools" or "--validate-rede" or "--import-rede" or "--search-sse";
@@ -339,7 +339,9 @@ public static class Cli
 
                 // Chaves ${CFG:...} que o catálogo pediu e a máquina não tem. NÃO é erro de catálogo
                 // (o repositório é público e não traz endereço nenhum) — é aviso de instalação.
+                // CFG-008: chave de ferramenta DESATIVADA não é cobrada (ela não está carregada).
                 var avisos = LocalConfig.Faltando
+                    .Where(k => !ToolVisibility.ChaveDesativada(k))
                     .Select(k => $"configuração local ausente: {k} (em {LocalConfig.FilePath})")
                     .ToList();
 
@@ -469,6 +471,45 @@ public static class Cli
 
                 var (relatorio, jsonRelatorio) = Diagnostico.Gerar(catalog, destino);
                 output.AppendLine(Json(new { ok = true, relatorio, json = jsonRelatorio }, true));
+                Write(output.ToString());
+                return 0;
+            }
+
+            case "--tool-visibility":
+            {
+                // CFG-008: liga/desliga uma ferramenta pelo MESMO serviço do toggle do menu lateral
+                // (ToolVisibility), sem UI. Uso: --tool-visibility <id> on|off
+                var id = args.Length > 1 ? args[1] : "";
+                var estado = args.Length > 2 ? args[2].Trim().ToLowerInvariant() : "";
+                if (id.Length == 0 || (estado != "on" && estado != "off"))
+                {
+                    output.AppendLine(Json(new { ok = false, erro = "uso: --tool-visibility <id> on|off" }, true));
+                    Write(output.ToString());
+                    return 2;
+                }
+                var gravou = ToolVisibility.Definir(id, estado == "on");
+                output.AppendLine(Json(new
+                {
+                    ok = gravou,
+                    id,
+                    ativa = estado == "on",
+                    desativadas = ToolVisibility.Desativadas(),
+                    arquivo = LocalConfig.FilePath
+                }, true));
+                Write(output.ToString());
+                return gravou ? 0 : 1;
+            }
+
+            case "--accent":
+            {
+                // UI-006: cor de destaque em vigor — família de tokens, ajuste AA e fallback.
+                // --accent-sim "#RRGGBB" força uma cor (prova do ajuste e captura de tela).
+                var simIdx = Array.IndexOf(args, "--accent-sim");
+                if (simIdx >= 0 && simIdx + 1 < args.Length &&
+                    AccentTheme.TryParse(args[simIdx + 1], out var forcada))
+                    AccentTheme.Forcar(forcada);
+                AccentTheme.Apply("cli");
+                output.AppendLine(AccentTheme.Diagnostico());
                 Write(output.ToString());
                 return 0;
             }

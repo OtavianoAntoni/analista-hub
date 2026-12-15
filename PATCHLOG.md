@@ -3,6 +3,141 @@
 > Formato: o resumo conta o que mudou para quem usa; o detalhamento fica separado por
 > **Adicionados**, **Corrigido** e **Removidos**. Cada item diz como foi verificado.
 
+## 2.4.4 — 15/12/2026
+
+**Resumo.** Seis frentes: (1) o download do atualizador parou de abortar com tamanho divergente —
+a causa era release incoerente por asset reenviado à mão, e agora o instalador relê o manifesto, o app
+retoma com `Range` e o pipeline recusa publicar peça fora de sincronia; (2) **toda a interface segue
+a cor de destaque do Windows**, por tokens, com ajuste de contraste e sem polling; (3) o menu lateral
+ganhou um **toggle por ferramenta** (desligada, a ferramenta não é carregada nem invocada); (4) o
+**comportamento do atalho** virou um componente único (toggle + rótulo + subtítulo) na ferramenta e na
+bandeja; (5) **"Configurações e credenciais" redesignada** no Consulta SN (Enter grava, "Apagar" apaga
+as credenciais, textos técnicos viraram comentário extra); (6) o **"O que mudou" renderiza markdown**
+de verdade.
+
+### Adicionados
+
+- **Serviço `AccentTheme` + tokens de destaque (UI-006).** Família `HubAccentBrush`,
+  `HubAccentHoverBrush`, `HubAccentPressedBrush`, `HubTextOnAccentBrush` e `HubMonoValue` (mesma cor
+  do destaque) em `App.xaml`, fora dos dicionários de tema: `AccentTheme.Apply` lê a cor do Windows
+  (`UISettings`, depois o registro do DWM, depois o azul de reserva `#3FA7D6`), **ajusta o contraste
+  para AA 4,5:1** contra o cartão do tema ativo (mantém matiz/saturação) e troca a cor dos brushes —
+  os elementos já montados repintam sem recriar nada. `docs/design/theme.md` registra tokens, regra
+  AA, exceções (semânticos, marca, controles do WinUI, terceiros) e checklist de componente novo.
+  Verificado por `--accent` (`sistema #DA3B01`, contraste 3.35 → `efetiva #FE4A09`, 4.5) e pelas
+  capturas `evidence/ui-006-accent/`.
+- **Atualização reativa do destaque (UI-006).** `SetWindowSubclass` na janela principal escuta
+  `WM_DWMCOLORIZATIONCOLORCHANGED`, `WM_SETTINGCHANGE` e `WM_THEMECHANGED`; o fallback é a ativação
+  da janela (`Apply("foco")`, idempotente). **Sem timer e sem polling.** Provado com
+  `PostMessage(0x0320)` numa instância de teste: `acento: origem=WM_DWMCOLORIZATIONCOLORCHANGED` no
+  `hub.log` em ~1 s, sem reiniciar.
+- **Títulos de seção em CAIXA ALTA** em toda a UI (`AddBlock` → `ToUpperInvariant`, `SseExtras`
+  "DADOS EXTRAS"), incluindo o selo `SIGLA ANATEL` (que passou a usar `HubTextOnAccentBrush`).
+- **Visibilidade por ferramenta no menu lateral (CFG-008).** `Services/ToolVisibility` grava
+  `hub.tools.desativadas` no `config.local.json`; o `ToggleSwitch` sem texto fica à direita de cada
+  ferramenta. OFF: não entra na busca rápida, no Início nem no menu da bandeja; não cobra
+  configuração da máquina (`--check-tools` sem os avisos dela); `ToolStatusService` devolve
+  `ToolHealth.Off` (precedência **OFF > config incompleta > OK**); o atalho da ferramenta **avisa e
+  não consulta**; o caminho único de execução (`ToolRunner`) recusa. A página dela abre com **filtro
+  preto 30%**, controles desligados, "Ferramenta desativada" e **Reativar**. Substitui o antigo
+  "Visibilidade" (CFG-001, `HiddenTools`). Medido: todas ON **134,0 MB / 48,7 MB privado / 0,016 s
+  CPU em 6 s**; todas OFF **128,5 MB / 45,8 MB / 0,005 s** (Δ ≈ 5,5 MB e 0,011 s). CLI novo:
+  `--tool-visibility <id> on|off`. Prova em `build/test-cfg008.py` e `evidence/cfg008-visibilidade/`.
+- **Componente único de "Comportamento do atalho" (CFG-009).** `MainWindow.ToggleEstado`: toggle à
+  esquerda (OFF = "Aguardar input", ON = "Consultar direto"), rótulo do estado à direita e subtítulo
+  abaixo, sempre visível; o mesmo componente em Configurações → **Ícone da bandeja** (OFF "Abrir
+  janela principal", ON "Abrir busca rápida"). Os `RadioButton` do CFG-003 saíram; a preferência
+  continua em `settings.json` (`ShortcutBehavior`, `TrayLeftClickAction`).
+- **Popup de resultado movível (UI-007).** `Services/WindowPlacement`: arrasto pelo cabeçalho
+  (pointer capture + `AppWindow.Move` com `GetCursorPos`) no **aviso de resultado** e no **painel da
+  Consulta SSE**; a janela fica **sempre dentro da área de trabalho**; a posição é lembrada entre
+  sessões **só se o usuário ligar** o toggle em Configurações → **Janelas**
+  (`RememberPopupPosition` + `PopupPositions`). A busca rápida ficou fora (nasce centrada).
+  Verificado por leitura de retângulo: gravado `120,140` → janela em `120,140`; `5000,5000` →
+  `2534,754` (presa); opção desligada → posição padrão.
+- **Markdown de verdade no "O que mudou" (UPD-012).** `Services/MarkdownView` (pacote **Markdig
+  1.6.0**, BSD): headings (`#` = **16 px**, H2 14, H3+ 13), listas com aninhamento, negrito/itálico,
+  código inline e em bloco, links `http/https/mailto`, citação e linha horizontal. **HTML não é
+  interpretado** (`DisableHtml()`): `<b>` sai literal. Tabelas e imagens ficaram fora do subset. O
+  parser de linha antigo (quebrava frase em vários `TextBlock`) saiu dos dois diálogos.
+- **Gate de coerência da release (UPD-011).** `build/check-release.ps1` compara zip × `latest.json`
+  do release × `<zip>.sha256` × `latest.json` da branch × Setup; `.github/workflows/release.yml`
+  ganhou `concurrency: release-${{ github.ref }}` e roda o gate no fim do job.
+- **Diagnóstico:** `--accent [--accent-sim "#RRGGBB"]`, `--tool-visibility <id> on|off`, e no modo de
+  teste `--whatsnew-ui` e `--md-preview <arquivo>`.
+
+### Corrigido
+
+- **UPD-011 — o download do instalador abortava com "tamanho obtido 85852601; esperado 86453998".**
+  Não era o laço do `curl` (ele retoma com `Range` e fecha 100% nos dois provedores: reproduzido com
+  o mesmo comando do NSIS). A release `v2.4.3` estava **incoerente**: o zip e o `latest.json` do
+  release tinham sido reenviados à mão (build local, `2f6199bd…`, 85 852 601 bytes) enquanto o
+  `.sha256`, o `Setup` (valores embutidos) e o `latest.json` da branch `main` ficaram com os do CI
+  (`e23752f5…`, 86 453 998 bytes) — o instalador baixava tudo e abortava porque o manifesto pedia
+  outro tamanho. Correções: o instalador **relê o manifesto do canal** uma vez quando o tamanho
+  diverge, retoma com `Range` até 3× depois de `curl=0` curto, registra URL/código HTTP/headers/bytes
+  e mostra `MB_RETRYCANCEL` "Download interrompido em X/Y MB — motivo: …" (suprimido em `/S`, que
+  antes travaria instalação silenciosa); o app (`UpdateService.DownloadAsync`) baixa em laço com
+  `Range` (inclui queda de conexão no meio), confere o tamanho e registra headers por tentativa;
+  `v2.4.3` foi **reparado** (`.sha256` e `Setup` regerados do manifesto atual, `latest.json` da
+  branch `main` corrigido em `7697fee`); `docs/ATUALIZADOR.md` §3 fixa a regra "asset publicado é
+  imutável". Verificado por `build/test-upd011-app.py` (truncamento → retoma; manifesto divergente →
+  `failed` com a mensagem), `build/test-upd011-installer.py reread|abort`, `build/check-release.ps1
+  -Tag v2.4.3` (`release v2.4.3 coerente`) e download de 82 MB em GitHub e GitLab.
+- **`O que mudou` quebrava frases em vários blocos** (UPD-012): o renderizador de linha virou
+  `MarkdownView`; 4 exemplos do `CHANGELOG_PUBLIC.md` (linhas 10-12, 14-15, 19-20, 21-22) agora
+  correm num parágrafo só.
+- **"Configurações e credenciais" do Consulta SN (MKT-006)**: o campo do servidor perdeu o botão
+  "Salvar" (**Enter** grava; **Testar conexão** grava antes de testar; perder o foco **não** grava; a
+  confirmação de troca de host configurado continua); o bloco de credenciais passou a se chamar
+  **Autenticação**; o indicador por campo virou **dot** (o mesmo do SQ-008) com tooltip; **"Apagar"**
+  ficou ao lado da senha e apaga **usuário e senha** com `ContentDialog` de confirmação; "Salvar
+  credenciais" saiu (a gravação já acontecia no `LostFocus` e na validação). Capturas em
+  `evidence/mkt006-credenciais/`.
+- **Catálogo CFG-005:** `Entrada: IP da RB` e `Serviço — Inventário — host:porta` (CX-MKT-012),
+  **"Como executar"** (CX-MKT-010) e **"Arquivos"** (CX-MKT-011) ficam ocultos por padrão na página
+  do `mkt-serial`; no `mac-vendor` o bloco inteiro "Configurações e credenciais" (CX-MAC-002,
+  consolidando CX-MAC-001) só aparece com os comentários extras ligados. `serviço: auth_success` não
+  existe no código (grep: 0 ocorrências).
+
+### Removidos
+
+- `HiddenTools` / seção "Visibilidade" da página da ferramenta (substituídos pelo toggle do menu
+  lateral — CFG-008). A propriedade `HiddenTools` fica no `settings.json` por compatibilidade e é
+  ignorada.
+- `RadioButton` de "Comportamento do atalho" (CFG-003) e o parser de markdown linha a linha do
+  "O que mudou".
+- `Color` `HubAccentColor` (ninguém consumia) e os literais `#FF10131C`, `#99000000`, `#0D1117`
+  (texto sobre destaque) — viraram `HubTextOnAccentBrush`.
+
+### Como verificar
+
+```powershell
+dotnet build src\AnalistaHub\AnalistaHub.csproj -c Debug
+AnalistaHub.exe --version                     # 2.4.4
+AnalistaHub.exe --check-tools                 # ok + avisos vazios
+AnalistaHub.exe --accent                      # destaque do Windows ajustado para AA
+python build\test-cfg008.py                   # visibilidade: OFF/ON, persistencia, precedencia
+python build\test-upd011-app.py               # retomada com Range + manifesto divergente
+python build\test-update-flow.py              # UPD-006 sem regressao
+powershell -File build\check-release.ps1 -Tag v2.4.3
+```
+
+### Decisões e limites
+
+- **Familia de tokens** (não token único), **ajuste automatico ate AA** com fallback para a cor
+  escolhida, e **fallback** `#3FA7D6` quando o Windows não expõe a cor — decisões de 15/12/2026.
+- **Controles do WinUI** (`AccentButtonStyle`, indicador de seleção do menu, `ToggleSwitch` ligado)
+  continuam com o `AccentFillColorDefaultBrush` do sistema: seguem a cor de destaque, mas não o tom
+  ajustado pelo nosso AA — registrado como exceção em `docs/design/theme.md` §5.
+- **OFF "não carregar"** = sem checagem de estado, sem cobrança de configuração local, fora de
+  busca/Início/bandeja e execução recusada; o manifesto (alguns KB) continua lido para o menu lateral
+  mostrar o item e o toggle.
+- **Posição dos popups**: o arrasto em si não foi exercitado por mouse sintético (a máquina é a do
+  dono); provou-se o caminho de restauração/prender/gravação.
+- **`vsc-log`**: não existe no `main` (só no `beta`); a tabela de convenção do patch não se aplica a
+  esta linha.
+
 ## 2.4.3 — 08/12/2026
 
 **Resumo.** Quatro frentes: (1) a **bolinha de estado** de cada ferramenta virou fonte única, clicável

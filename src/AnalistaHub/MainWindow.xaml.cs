@@ -15,6 +15,10 @@ namespace AnalistaHub;
 public sealed class NavItem
 {
     public string Title { get; init; } = "";
+    /// <summary>CFG-008: estado do toggle do menu lateral (true = ferramenta ligada).</summary>
+    public bool Ativa { get; set; } = true;
+    /// <summary>CFG-008: so item de ferramenta ganha o toggle; Inicio e Configuracoes nao.</summary>
+    public Visibility ToggleVisibility => ToolId is null ? Visibility.Collapsed : Visibility.Visible;
     public string Glyph { get; init; } = "\uE8A7";
     /// <summary>Ícone já resolvido (glifo do sistema ou arquivo .ico/.png da ferramenta).</summary>
     public FrameworkElement? IconVisual { get; init; }
@@ -74,6 +78,9 @@ public sealed partial class MainWindow : Window
         // O empurrão de re-render NÃO roda aqui: mexer no tamanho de uma janela que ainda não foi
         // mostrada deixa a ilha XAML sem conteúdo (janela branca). Só depois de Show + Activate.
         Activated += OnFirstActivated;
+        // UI-006: fallback de disparo — ao focar a janela reconfere a cor de destaque (Apply é
+        // idempotente e não toca em nada quando a cor não mudou). Nunca em timer.
+        Activated += (_, _) => AccentTheme.Apply("foco");
 
         UiKit.ApplyTheme(RootGrid);
 
@@ -322,18 +329,72 @@ public sealed partial class MainWindow : Window
         {
             new() { Title = "Início", Glyph = "\uE80F", IconVisual = ToolIcons.Material("home", 15), Kind = "home" }
         };
+        var desativadas = ToolVisibility.Desativadas();
         items.AddRange(App.Catalog.Tools.Select(t => new NavItem
         {
             Title = t.IsBroken ? $"{t.Name} (com problema)" : t.Name,
             Glyph = t.IconGlyph,
             IconVisual = ToolIcons.Create(t, 20, 15),
             ToolId = t.Id,
-            Kind = "tool"
+            Kind = "tool",
+            // CFG-008: o toggle nasce com o estado gravado no config.local.json
+            Ativa = !desativadas.Any(d => string.Equals(d, t.Id, StringComparison.OrdinalIgnoreCase))
         }));
         items.Add(new NavItem { Title = "Configurações", Glyph = "\uE713", IconVisual = ToolIcons.Material("settings", 15), Kind = "settings" });
 
-        NavList.ItemsSource = items;
-        NavList.SelectedItem = items.FirstOrDefault(i => i.Title == selected) ?? items[0];
+        // O ToggleSwitch dispara Toggled ao receber o IsOn pelo binding: durante a montagem isso
+        // nao e escolha do usuario e nao pode gravar nada.
+        _montandoNav = true;
+        try
+        {
+            NavList.ItemsSource = items;
+            NavList.SelectedItem = items.FirstOrDefault(i => i.Title == selected) ?? items[0];
+        }
+        finally { _montandoNav = false; }
+    }
+
+    // ---- CFG-008: visibilidade por ferramenta no menu lateral ------------------------------
+
+    private bool _montandoNav;
+
+    /// <summary>
+    /// O toggle do menu lateral e o unico lugar que liga/desliga a ferramenta. Desligar descarta o
+    /// que ela tiver carregado e a tira da busca rapida, do Inicio e do menu da bandeja; ligar
+    /// devolve tudo. A gravacao vai para o config.local.json (ToolVisibility).
+    /// </summary>
+    private void OnNavVisibilityToggled(object sender, RoutedEventArgs e)
+    {
+        if (_montandoNav) return;
+        if (sender is not ToggleSwitch toggle || toggle.Tag is not string toolId || toolId.Length == 0) return;
+
+        ToolVisibility.Definir(toolId, toggle.IsOn);
+        // Redesenha fora do evento do proprio toggle: reconstruir a lista dentro do Toggled
+        // destruiria o controle que disparou.
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            RebuildNav();
+            RenderSelectedPage();
+        });
+    }
+
+    /// <summary>O clique no toggle nao pode trocar a selecao do menu (Tapped tratado).</summary>
+    private void OnNavToggleTapped(object sender, TappedRoutedEventArgs e) => e.Handled = true;
+
+    /// <summary>"Reativar" sobre o filtro preto da pagina desativada.</summary>
+    private void OnReativarToolClick(object sender, RoutedEventArgs e)
+    {
+        if (NavList.SelectedItem is not NavItem item || item.ToolId is null) return;
+        ToolVisibility.Definir(item.ToolId, true);
+        RebuildNav();
+        RenderSelectedPage();
+    }
+
+    /// <summary>Filtro preto 30% + controles desligados na pagina de ferramenta desativada.</summary>
+    private void AtualizarVeil(string? toolId)
+    {
+        var off = toolId is not null && ToolVisibility.Desativada(toolId);
+        VeilDesativada.Visibility = off ? Visibility.Visible : Visibility.Collapsed;
+        ContentScroll.IsEnabled = !off;
     }
 
     private void OnNavSelectionChanged(object sender, SelectionChangedEventArgs e) => RenderSelectedPage();
@@ -358,6 +419,7 @@ public sealed partial class MainWindow : Window
             if (tool is null) ShowHome();
             else ShowTool(tool);
         }
+        AtualizarVeil(item.Kind == "tool" ? item.ToolId : null);
     }
 
     /// <summary>Aplica a preferência de tema nesta janela e redesenha o conteúdo.</summary>
@@ -365,6 +427,8 @@ public sealed partial class MainWindow : Window
     {
         UiKit.ApplyTheme(RootGrid);
         UiKit.ApplyChrome(this, round: false);
+        // UI-006: o contraste AA do destaque depende do tema ativo (claro/escuro) — recalcula aqui.
+        AccentTheme.Apply("tema");
         RenderSelectedPage();
     }
 
@@ -441,6 +505,33 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
+    /// UPD-012 (modo de teste): abre o MESMO diálogo do "O que mudou" com um arquivo markdown
+    /// qualquer — prova headings (H1 16 px), código, link e HTML literal sem depender do changelog.
+    /// </summary>
+    public async void ShowMarkdownPreview(string caminho)
+    {
+        try
+        {
+            var texto = File.ReadAllText(caminho);
+            var corpo = new ScrollViewer
+            {
+                Content = MarkdownView.Render(texto),
+                MaxHeight = 420,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            };
+            var dialog = new ContentDialog
+            {
+                Title = "Prévia markdown (teste)",
+                Content = corpo,
+                CloseButtonText = "Fechar",
+                XamlRoot = (Content as FrameworkElement)?.XamlRoot
+            };
+            await dialog.ShowAsync();
+        }
+        catch (Exception ex) { AppPaths.Log("markdown preview: " + ex.Message); }
+    }
+
+    /// <summary>
     /// UPD-003: "O que mudou nesta versão" abre sozinho no 1º início após a atualização, com o texto
     /// RESUMIDO (CHANGELOG_PUBLIC.md) e o scroll no topo. Se o pacote não trouxe o resumo, cai para o
     /// PATCHLOG técnico — é o fallback registrado no patch request.
@@ -456,27 +547,9 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        // O changelog é markdown simples (`**Tema**` e `- item`). O ContentDialog mostra texto puro,
-        // então o mínimo é traduzido aqui — asterisco literal na tela pareceria defeito.
-        var corpoTexto = new StackPanel { Spacing = 6 };
-        foreach (var linha in texto.Replace("\r", "").Split('\n'))
-        {
-            var t = linha.Trim();
-            if (t.Length == 0) { corpoTexto.Children.Add(new TextBlock { Height = 4 }); continue; }
-
-            var negrito = t.StartsWith("**") && t.EndsWith("**") && t.Length > 4;
-            if (negrito) t = t[2..^2];
-            else if (t.StartsWith("- ")) t = "• " + t[2..];
-
-            corpoTexto.Children.Add(new TextBlock
-            {
-                Text = t,
-                TextWrapping = TextWrapping.Wrap,
-                FontSize = 12.5,
-                FontWeight = negrito ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
-                Margin = negrito ? new Thickness(0, 6, 0, 0) : new Thickness(0)
-            });
-        }
+        // UPD-012: markdown renderizado com Markdig (headings, listas, negrito, código, links;
+        // HTML sai como texto literal). O parser de linha antigo quebrava frases em blocos.
+        var corpoTexto = MarkdownView.Render(texto);
 
         var corpo = new ScrollViewer
         {
@@ -644,13 +717,59 @@ public sealed partial class MainWindow : Window
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.Add(new TextBlock
         {
-            Text = heading,
+            // UI-006: título de seção em CAIXA ALTA e na cor de destaque do Windows (token).
+            Text = heading.ToUpperInvariant(),
             FontSize = 13,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             Foreground = (Brush)Application.Current.Resources["HubAccentBrush"]
         });
         panel.Children.Add(body);
         ContentPanel.Children.Add(Card(panel));
+    }
+
+    /// <summary>
+    /// CFG-009: componente unico de "estado com dois nomes" — toggle a esquerda, rotulo do estado
+    /// a direita e subtitulo abaixo descrevendo o estado escolhido. Usado em "Comportamento do
+    /// atalho" (pagina da ferramenta) e em Configuracoes -> Icone da bandeja (CFG-004).
+    /// </summary>
+    private static StackPanel ToggleEstado(
+        bool ligado, string rotuloDesligado, string rotuloLigado,
+        string subDesligado, string subLigado, string nomeAcessivel,
+        Action<bool> aoMudar)
+    {
+        var painel = new StackPanel { Spacing = 6 };
+        var linha = new Grid { ColumnSpacing = 12 };
+        linha.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        linha.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var rotulo = new TextBlock { FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+        var subtitulo = Muted("");
+        var toggle = new ToggleSwitch
+        {
+            IsOn = ligado,
+            MinWidth = 0,
+            Margin = new Thickness(0),
+            // o rotulo do estado e o TextBlock da direita; nada de "Ativado/Desativado"
+            OnContent = null,
+            OffContent = null
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, nomeAcessivel);
+
+        void Atualizar()
+        {
+            rotulo.Text = toggle.IsOn ? rotuloLigado : rotuloDesligado;
+            subtitulo.Text = toggle.IsOn ? subLigado : subDesligado;
+        }
+
+        toggle.Toggled += (_, _) => { Atualizar(); aoMudar(toggle.IsOn); };
+        Atualizar();
+
+        Grid.SetColumn(rotulo, 1);
+        linha.Children.Add(toggle);
+        linha.Children.Add(rotulo);
+        painel.Children.Add(linha);
+        painel.Children.Add(subtitulo);
+        return painel;
     }
 
     private static TextBlock Para(string text, double size = 13) => new()
@@ -706,7 +825,8 @@ public sealed partial class MainWindow : Window
 
         
 
-        var tools = App.Catalog.Tools;
+        // CFG-008: a página Início só lista ferramentas ativas (decisão de 15/12).
+        var tools = App.Catalog.Tools.Where(t => !ToolVisibility.Desativada(t.Id)).ToList();
         if (tools.Count == 0)
         {
             AddBlock("Nenhuma ferramenta instalada", Para(
@@ -877,7 +997,7 @@ public sealed partial class MainWindow : Window
     {
         var estado = ToolStatusService.Get(tool);
 
-        alvo.Text = estado.Health == ToolHealth.Unknown ? "○" : "●";
+        alvo.Text = estado.Health is ToolHealth.Unknown or ToolHealth.Off ? "○" : "●";
         alvo.Foreground = new SolidColorBrush(CorDoEstado(estado.Health));
         ToolTipService.SetToolTip(botao, string.IsNullOrWhiteSpace(estado.Detail)
             ? "Clique para testar agora e abrir a configuração"
@@ -1095,7 +1215,10 @@ public sealed partial class MainWindow : Window
             // e a busca rápida; nenhuma outra ação desta seção dependia dele.
         }
         how.Children.Add(actions);
-        AddBlock("Como executar", how);
+        // CX-MKT-010: na pagina do mkt-serial a secao "Como executar" e comentario extra (oculta por
+        // padrao; volta com o toggle "Comentarios extras"). Nas demais ferramentas continua sempre.
+        if (App.Settings.ShowExtras || !string.Equals(tool.Id, "mkt-serial", StringComparison.OrdinalIgnoreCase))
+            AddBlock("Como executar", how);
 
         // base local: transparência de onde vêm os dados e como atualizar
         if (tool.IsDataset)
@@ -1216,7 +1339,9 @@ public sealed partial class MainWindow : Window
                     ? (field.EmptyUsesClipboard ? " · vazio = clipboard" : "") +
                       (string.IsNullOrWhiteSpace(field.Hint) ? "" : $" · {field.Hint}")
                     : "";
-                requirements.Children.Add(KeyValue($"Entrada: {field.Label}", $"{field.Type} · {required}{detalhe}"));
+                // CX-MKT-012: "Entrada: <rotulo>" e comentario extra (oculto por padrao)
+                if (App.Settings.ShowExtras)
+                    requirements.Children.Add(KeyValue($"Entrada: {field.Label}", $"{field.Type} · {required}{detalhe}"));
             }
         }
 
@@ -1236,52 +1361,61 @@ public sealed partial class MainWindow : Window
             var statusHost = Muted("");
             var confirmarTroca = false;
 
-            var salvarHost = new Button { Content = "Salvar" };
-            salvarHost.Click += (_, _) =>
+            // MKT-006: o botao "Salvar" saiu da linha. Grava no Enter ou quando "Testar conexao" e
+            // acionado; perder o foco NAO grava (evita gravar host digitado pela metade). A troca de
+            // um host ja configurado continua pedindo confirmacao (2o Enter ou 2o acionamento).
+            bool GravarHost(bool anunciar)
             {
                 var problema = ServiceHost.Problema(campoHost.Text, redeHost.Port);
                 if (problema is not null)
                 {
                     statusHost.Text = problema;
-                    return;
+                    return false;
                 }
 
                 var (host, porta) = ServiceHost.Separar(campoHost.Text, redeHost.Port);
                 var atual = LocalConfig.Get(redeHost.HostConfigKey);
 
-                // não sobrescreve configuração existente sem um segundo clique explícito
                 if (!confirmarTroca && atual.Length > 0 &&
                     !string.Equals(atual, host, StringComparison.OrdinalIgnoreCase))
                 {
                     confirmarTroca = true;
-                    statusHost.Text = $"Já configurado como {atual}. Clique em Salvar de novo para substituir.";
-                    return;
+                    statusHost.Text = $"Já configurado como {atual}. Confirme de novo (Enter ou «Testar conexão») para substituir.";
+                    return false;
                 }
 
                 if (!LocalConfig.Set(redeHost.HostConfigKey, host))
                 {
                     statusHost.Text = "Não consegui gravar em " + LocalConfig.FilePath;
-                    return;
+                    return false;
                 }
 
-                // a validação de credenciais usa outra chave: as duas precisam apontar para o mesmo host
+                // a validacao de credenciais usa outra chave: as duas precisam apontar para o mesmo host
                 LocalConfig.Set(tool.Id + ".url", ServiceHost.UrlAuth(host, porta));
-
+                confirmarTroca = false;
                 App.ReloadCatalog();
-                RenderSelectedPage();
-                ToastController.ShowMessage("Servidor salvo", $"{host}:{porta}",
-                    "Gravado em config.local.json. A validação de credenciais passa a usar este endereço.");
+
+                if (anunciar)
+                {
+                    statusHost.Text = $"{host}:{porta} gravado";
+                    ToastController.ShowMessage("Servidor salvo", $"{host}:{porta}",
+                        "Gravado em config.local.json. A validação de credenciais passa a usar este endereço.");
+                }
+                return true;
+            }
+
+            campoHost.KeyDown += (_, e) =>
+            {
+                if (e.Key != Windows.System.VirtualKey.Enter) return;
+                e.Handled = true;
+                GravarHost(true);
             };
 
             var testarHost = new Button { Content = "Testar conexão" };
             testarHost.Click += async (_, _) =>
             {
-                var problema = ServiceHost.Problema(campoHost.Text, redeHost.Port);
-                if (problema is not null)
-                {
-                    statusHost.Text = problema;
-                    return;
-                }
+                // grava antes de testar (o endereco testado e o que fica gravado)
+                if (!GravarHost(false)) return;
 
                 var (host, porta) = ServiceHost.Separar(campoHost.Text, redeHost.Port);
                 testarHost.IsEnabled = false;
@@ -1295,24 +1429,23 @@ public sealed partial class MainWindow : Window
 
             var linhaHost = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             linhaHost.Children.Add(campoHost);
-            linhaHost.Children.Add(salvarHost);
             linhaHost.Children.Add(testarHost);
 
             servidor.Children.Add(linhaHost);
             servidor.Children.Add(statusHost);
             // CX-MKT-004: caminho do arquivo e o alcance do teste são comentário extra
-            AddExtra(servidor, "Fica em " + LocalConfig.FilePath + ". Testar conexão mede só o " +
-                "TCP: não consulta o inventário nem valida a senha.");
+            AddExtra(servidor, "Fica em " + LocalConfig.FilePath + ". Enter grava o endereço; " +
+                "Testar conexão grava antes de testar e mede só o TCP: não consulta o inventário nem valida a senha.");
             requirements.Children.Add(servidor);
         }
 
         // 3c — credenciais: digitáveis, gravadas sozinhas e validadas no serviço
         if (tool.Credentials is not null)
         {
-            var credLabel = string.IsNullOrWhiteSpace(tool.Credentials.Label) ? "Credenciais" : tool.Credentials.Label;
+            // MKT-006: o bloco de credenciais passou a se chamar "Autenticacao".
             requirements.Children.Add(new TextBlock
             {
-                Text = credLabel,
+                Text = "Autenticação",
                 FontSize = 13,
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 Margin = new Thickness(0, 4, 0, 0)
@@ -1341,18 +1474,21 @@ public sealed partial class MainWindow : Window
                         _ => neutral           // sem resposta / não verificado: não julga a credencial
                     };
                     entry.frame.BorderBrush = new SolidColorBrush(color);
-                    entry.status.Text = state switch
-                    {
-                        AuthState.Ok => "— ok",
-                        AuthState.Refused => "— recusado",
-                        AuthState.Unreachable => "— sem resposta",
-                        _ => "—"
-                    };
+                    // MKT-006: indicador unico (o mesmo dot do SQ-008) no lugar do texto "— ok".
+                    entry.status.Text = state == AuthState.Unknown ? "○" : "●";
                     entry.status.Foreground = new SolidColorBrush(state switch
                     {
                         AuthState.Ok => green,
                         AuthState.Refused => amber,
-                        _ => UiKit.DimText
+                        AuthState.Unreachable => neutral,
+                        _ => UiKit.Unknown
+                    });
+                    ToolTipService.SetToolTip(entry.status, state switch
+                    {
+                        AuthState.Ok => "Credenciais aceitas pelo serviço",
+                        AuthState.Refused => "Credenciais recusadas pelo serviço",
+                        AuthState.Unreachable => "Serviço sem resposta",
+                        _ => "Credencial ainda não verificada"
                     });
                 }
 
@@ -1409,6 +1545,29 @@ public sealed partial class MainWindow : Window
                 debounce.Start();
             }
 
+            // MKT-006: "Apagar" apaga as credenciais inteiras (usuario e senha), com confirmacao, e
+            // fica ao lado do campo de senha.
+            var botaoApagar = new Button { Content = "Apagar" };
+            botaoApagar.Click += async (_, _) =>
+            {
+                var confirmar = new ContentDialog
+                {
+                    Title = "Apagar credenciais?",
+                    Content = "Usuário e senha desta ferramenta serão removidos deste computador.",
+                    PrimaryButtonText = "Apagar",
+                    CloseButtonText = "Cancelar",
+                    DefaultButton = ContentDialogButton.Close,
+                    XamlRoot = RootGrid.XamlRoot
+                };
+                if (await confirmar.ShowAsync() != ContentDialogResult.Primary) return;
+
+                CredentialStore.Clear(tool.Id);
+                foreach (var (_, _, clear, _, _) in entries) clear();
+                Paint(AuthState.Unknown);
+                credStatus.Text = "credenciais apagadas deste computador";
+                AppPaths.Log($"ferramenta {tool.Id}: credenciais apagadas pela tela");
+            };
+
             foreach (var field in tool.Credentials.Fields)
             {
                 var currentValue = CredentialStore.Get(tool.Id, field.Key);
@@ -1417,10 +1576,10 @@ public sealed partial class MainWindow : Window
                 header.Children.Add(new TextBlock { Text = field.Label, FontSize = 12, Opacity = 0.75 });
                 var fieldStatus = new TextBlock
                 {
-                    Text = "—",
+                    Text = "○",
                     FontSize = 12,
                     VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = new SolidColorBrush(UiKit.DimText)
+                    Foreground = new SolidColorBrush(UiKit.Unknown)
                 };
                 header.Children.Add(fieldStatus);
 
@@ -1464,28 +1623,23 @@ public sealed partial class MainWindow : Window
 
                 var item = new StackPanel { Spacing = 4 };
                 item.Children.Add(header);
-                item.Children.Add(frame);
+                if (field.Secret)
+                {
+                    // usuario: campo sozinho; senha: campo + "Apagar" a direita (MKT-006)
+                    var linhaCampo = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                    linhaCampo.Children.Add(frame);
+                    linhaCampo.Children.Add(botaoApagar);
+                    item.Children.Add(linhaCampo);
+                }
+                else
+                {
+                    item.Children.Add(frame);
+                }
                 credPanel.Children.Add(item);
             }
 
-            var credActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-            var saveCred = new Button { Content = "Salvar credenciais" };
-            saveCred.Click += (_, _) =>
-            {
-                SaveCredentials(true);
-                RunValidationAsync();
-            };
-            var clearCred = new Button { Content = "Apagar" };
-            clearCred.Click += (_, _) =>
-            {
-                CredentialStore.Clear(tool.Id);
-                foreach (var (_, _, clear, _, _) in entries) clear();
-                Paint(AuthState.Unknown);
-                credStatus.Text = "credenciais apagadas deste computador";
-            };
-            credActions.Children.Add(saveCred);
-            credActions.Children.Add(clearCred);
-            credPanel.Children.Add(credActions);
+            // MKT-006: "Salvar credenciais" saiu — as credenciais gravam ao perder o foco (como ja
+            // faziam) e a validacao dispara sozinha ao parar de digitar. "Apagar" ficou na linha da senha.
             credPanel.Children.Add(credStatus);
 
             // CX-MKT-006: como as credenciais são guardadas é comentário extra — e o número citado é o
@@ -1518,7 +1672,9 @@ public sealed partial class MainWindow : Window
 
         if (tool.Network is not null)
         {
-            requirements.Children.Add(KeyValue("Serviço", $"{tool.Network.Label} — {tool.Network.Host}:{tool.Network.Port}"));
+            // CX-MKT-012: "Servico - rotulo - host:porta" e comentario extra (oculto por padrao)
+            if (App.Settings.ShowExtras)
+                requirements.Children.Add(KeyValue("Serviço", $"{tool.Network.Label} — {tool.Network.Host}:{tool.Network.Port}"));
 
             // CX-MKT-008 / MKT-005: o manifesto decide se a página mostra o teste de TCP. A ferramenta que
             // já testa a conexão no próprio fluxo (editor de host) traz "probe": false e não ganha um
@@ -1551,30 +1707,8 @@ public sealed partial class MainWindow : Window
             var minutos = Math.Clamp(LocalConfig.Int(tool.Id + ".jwt-cache-min", 45), 1, 1440);
             AddExtra(requirements, tool.Notes!.Replace("45 min", $"{minutos} min"));
         }
-        // CFG-001: ocultar da busca rápida (a ferramenta continua no menu lateral e na bandeja)
-        var visibilityPanel = new StackPanel { Spacing = 8 };
-        var hideToggle = new ToggleSwitch
-        {
-            IsOn = App.Settings.HiddenTools.Contains(tool.Id),
-            OnContent = "oculta da busca",
-            OffContent = "aparece na busca"
-        };
-        hideToggle.Toggled += (_, _) =>
-        {
-            var ocultas = App.Settings.HiddenTools;
-            if (hideToggle.IsOn)
-            {
-                if (!ocultas.Contains(tool.Id)) ocultas.Add(tool.Id);
-            }
-            else ocultas.Remove(tool.Id);
-
-            SettingsService.Save();
-            AppPaths.Log($"ferramenta {tool.Id}: {(hideToggle.IsOn ? "oculta da busca" : "visível na busca")}");
-        };
-        visibilityPanel.Children.Add(hideToggle);
-        visibilityPanel.Children.Add(Muted(
-            "Remove a ferramenta da busca rápida. Ela continua no menu ao lado e no menu do ícone da bandeja."));
-        AddBlock("Visibilidade", visibilityPanel);
+        // CFG-008: a secao "Visibilidade" saiu daqui — o liga/desliga agora e o toggle sem texto no
+        // menu lateral (substitui o antigo CFG-001 "oculta da busca").
 
         // SQ-003: atalho global só desta ferramenta (não abre a busca)
         var atalhoPanel = new StackPanel { Spacing = 8 };
@@ -1670,45 +1804,42 @@ public sealed partial class MainWindow : Window
         AddBlock("Atalho de ativação", atalhoPanel);
         MostrarEstado();
 
-        // CFG-003: o que o atalho faz quando é acionado — por ferramenta, com padrão explícito
+        // CFG-003 + CFG-009: o que o atalho faz quando e acionado — por ferramenta, padrao
+        // "Aguardar input". Apresentacao: toggle a esquerda (OFF = Aguardar input), rotulo do estado
+        // a direita e subtitulo descrevendo o estado escolhido.
         if (!tool.IsDataset && tool.Inputs.Count > 0)
         {
             var comportamento = new StackPanel { Spacing = 6 };
             var atual = SettingsService.ShortcutBehaviorFor(tool.Id);
-            foreach (var (valor, rotulo, descricao) in new[]
-                     {
-                         ("ask", "Aguardar input (padrão)",
-                             "abre a ferramenta com o primeiro campo em foco para digitar ou colar"),
-                         ("consult", "Consultar direto",
-                             "consulta na hora, com o que estiver na área de transferência naquele momento")
-                     })
-            {
-                var rb = new RadioButton
+            var idFerramenta = tool.Id;
+            comportamento.Children.Add(ToggleEstado(
+                ligado: string.Equals(atual, "consult", StringComparison.OrdinalIgnoreCase),
+                rotuloDesligado: "Aguardar input",
+                rotuloLigado: "Consultar direto",
+                subDesligado: "O atalho abre a ferramenta com o primeiro campo em foco para digitar ou colar.",
+                subLigado: "O atalho consulta na hora, com o valor que estiver na area de transferencia naquele momento.",
+                nomeAcessivel: $"Comportamento do atalho de {tool.Name}",
+                aoMudar: ligado =>
                 {
-                    Content = $"{rotulo} — {descricao}",
-                    GroupName = "atalho-" + tool.Id,
-                    IsChecked = string.Equals(atual, valor, StringComparison.OrdinalIgnoreCase),
-                    FontSize = 13
-                };
-                var capturado = valor;
-                rb.Checked += (_, _) =>
-                {
-                    SettingsService.SetShortcutBehavior(tool.Id, capturado);
-                    AppPaths.Log($"ferramenta {tool.Id}: comportamento do atalho = {capturado}");
-                };
-                comportamento.Children.Add(rb);
-            }
+                    SettingsService.SetShortcutBehavior(idFerramenta, ligado ? "consult" : "ask");
+                    AppPaths.Log($"ferramenta {idFerramenta}: comportamento do atalho = {(ligado ? "consult" : "ask")}");
+                }));
 
             // CX-MKT-002
             AddExtra(comportamento,
-                "Em «Consultar direto», área de transferência vazia ou valor inválido cai para «Aguardar " +
-                "input», com um único aviso dizendo o motivo.");
+                "Em «Consultar direto», area de transferencia vazia ou valor invalido cai para «Aguardar " +
+                "input», com um unico aviso dizendo o motivo.");
             AddBlock("Comportamento do atalho", comportamento);
         }
 
         // CX-SSE-002: ferramenta de base (kind=dataset) não tem credenciais nem serviço — o bloco não
         // existe para ela. Antes ele só não aparecia porque ficava vazio.
-        if (!tool.IsDataset) AddBlock("Configurações e credenciais", requirements);
+        // CX-MAC-002 (consolida CX-MAC-001): no mac-vendor o bloco inteiro e comentario extra —
+        // com "Comentarios extras" desligado (o padrao) a pagina dele fica sem "Servico" e sem o
+        // botao "Testar conexao" (a bolinha de estado testa ao clicar).
+        var blocoSoPorExtras = string.Equals(tool.Id, "mac-vendor", StringComparison.OrdinalIgnoreCase);
+        if (!tool.IsDataset && (!blocoSoPorExtras || App.Settings.ShowExtras))
+            AddBlock("Configurações e credenciais", requirements);
 
         // 4 — apresentação do resultado
         var output = new StackPanel { Spacing = 10 };
@@ -1755,15 +1886,19 @@ public sealed partial class MainWindow : Window
         }
         AddBlock("Últimas execuções", history);
 
-        AddBlock("Arquivos", new StackPanel
+        // CX-MKT-011: na pagina do mkt-serial a secao "Arquivos" tambem e comentario extra.
+        if (App.Settings.ShowExtras || !string.Equals(tool.Id, "mkt-serial", StringComparison.OrdinalIgnoreCase))
         {
-            Spacing = 6,
-            Children =
+            AddBlock("Arquivos", new StackPanel
             {
-                Muted("Script: " + tool.ExpandedScript),
-                Muted("Manifesto: " + tool.SourcePath + (tool.FromUserFolder ? " (sua pasta)" : " (embutido)"))
-            }
-        });
+                Spacing = 6,
+                Children =
+                {
+                    Muted("Script: " + tool.ExpandedScript),
+                    Muted("Manifesto: " + tool.SourcePath + (tool.FromUserFolder ? " (sua pasta)" : " (embutido)"))
+                }
+            });
+        }
     }
 
     private static string Truncate(string s, int max) => string.IsNullOrEmpty(s) || s.Length <= max ? s : s[..max] + "…";
@@ -2021,6 +2156,29 @@ public sealed partial class MainWindow : Window
             SettingsService.Save();
             DispatcherQueue.TryEnqueue(RenderSelectedPage);
         };
+        // UI-007: lembrar (ou nao) a posicao arrastada dos popups
+        var janelasPanel = new StackPanel { Spacing = 8 };
+        var lembrarToggle = new ToggleSwitch
+        {
+            Header = "Lembrar a posição do aviso de resultado e do painel de consulta",
+            IsOn = App.Settings.RememberPopupPosition,
+            OnContent = "lembra",
+            OffContent = "não lembra"
+        };
+        lembrarToggle.Toggled += (_, _) =>
+        {
+            App.Settings.RememberPopupPosition = lembrarToggle.IsOn;
+            if (!lembrarToggle.IsOn) App.Settings.PopupPositions.Clear();
+            SettingsService.Save();
+            AppPaths.Log($"janelas: lembrar posição = {(lembrarToggle.IsOn ? "sim" : "não")}");
+        };
+        janelasPanel.Children.Add(lembrarToggle);
+        janelasPanel.Children.Add(Muted(
+            "Ligado, o aviso e o painel de consulta reabrem onde você deixou; desligado, abrem sempre na " +
+            "posição padrão. Arrastar pela barra superior funciona nos dois casos; a janela fica sempre " +
+            "dentro da área de trabalho."));
+        AddBlock("Janelas", janelasPanel);
+
         extrasPanel.Children.Add(extrasToggle);
         extrasPanel.Children.Add(Muted("Mostra os textos de ajuda técnica (caminhos de arquivo, detalhes de implementação e dicas). Desligado, a tela fica só com o que é preciso para operar as ferramentas."));
         AddBlock("Comentários extras", extrasPanel);
@@ -2063,61 +2221,23 @@ public sealed partial class MainWindow : Window
         historyPanel.Children.Add(clearHistory);
         AddBlock("Histórico", historyPanel);
 
-        // ícone da bandeja (CFG-004): o que o clique esquerdo faz. Rótulos fixos nas duas pontas e
-        // descrição viva abaixo — mesmo desenho de slide, sem inventar controle novo.
+        // icone da bandeja (CFG-004) com o MESMO componente do CFG-009: toggle a esquerda, rotulo do
+        // estado a direita e subtitulo descrevendo o estado escolhido.
         var trayPanel = new StackPanel { Spacing = 8 };
-        var trayRow = new Grid { ColumnSpacing = 10 };
-        trayRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        trayRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        trayRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var trayWindowLabel = new TextBlock
-        {
-            Text = "Abrir janela principal",
-            FontSize = 13,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        var traySwitch = new ToggleSwitch
-        {
-            IsOn = SettingsService.TrayLeftClickActionFor() == "search",
-            MinWidth = 0,
-            Margin = new Thickness(0),
-            // os rótulos do slide são os dois TextBlock das pontas; nada de "Ativado/Desativado"
-            OnContent = null,
-            OffContent = null
-        };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(traySwitch,
-            "Clique esquerdo no ícone da bandeja");
-        var traySearchLabel = new TextBlock
-        {
-            Text = "Abrir busca rápida",
-            FontSize = 13,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        var trayDesc = Muted("");
-        void UpdateTrayDesc() =>
-            trayDesc.Text = traySwitch.IsOn
-                ? "O clique esquerdo no ícone da bandeja abre a busca rápida."
-                : "O clique esquerdo no ícone da bandeja abre a janela principal do Analista HUB.";
-        UpdateTrayDesc();
-
-        traySwitch.Toggled += (_, _) =>
-        {
-            App.Settings.TrayLeftClickAction = traySwitch.IsOn ? "search" : "window";
-            SettingsService.Save();
-            UpdateTrayDesc();
-            App.Tray?.SetTooltip(App.TooltipBandeja());
-            AppPaths.Log("bandeja: clique esquerdo = " + App.Settings.TrayLeftClickAction);
-        };
-
-        Grid.SetColumn(traySwitch, 1);
-        Grid.SetColumn(traySearchLabel, 2);
-        trayRow.Children.Add(trayWindowLabel);
-        trayRow.Children.Add(traySwitch);
-        trayRow.Children.Add(traySearchLabel);
-
-        trayPanel.Children.Add(trayRow);
-        trayPanel.Children.Add(trayDesc);
+        trayPanel.Children.Add(ToggleEstado(
+            ligado: SettingsService.TrayLeftClickActionFor() == "search",
+            rotuloDesligado: "Abrir janela principal",
+            rotuloLigado: "Abrir busca rápida",
+            subDesligado: "O clique esquerdo no ícone da bandeja abre a janela principal do Analista HUB.",
+            subLigado: "O clique esquerdo no ícone da bandeja abre a busca rápida.",
+            nomeAcessivel: "Clique esquerdo no ícone da bandeja",
+            aoMudar: ligado =>
+            {
+                App.Settings.TrayLeftClickAction = ligado ? "search" : "window";
+                SettingsService.Save();
+                App.Tray?.SetTooltip(App.TooltipBandeja());
+                AppPaths.Log("bandeja: clique esquerdo = " + App.Settings.TrayLeftClickAction);
+            }));
         trayPanel.Children.Add(Muted(
             "O clique direito continua abrindo o menu (Restaurar / Sair). O duplo clique faz o mesmo " +
             "que o clique esquerdo."));
@@ -2304,9 +2424,10 @@ public sealed partial class MainWindow : Window
         {
             var texto = PatchNotes.SectionFor(UpdateService.CurrentVersion)
                         ?? "Não encontrei o PATCHLOG.md ao lado do programa.";
+            // UPD-012: markdown de verdade (Markdig) — mesma renderizacao do aviso automatico
             var corpo = new ScrollViewer
             {
-                Content = new TextBlock { Text = texto, TextWrapping = TextWrapping.Wrap, FontSize = 12.5 },
+                Content = MarkdownView.Render(texto),
                 MaxHeight = 420,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto
             };
