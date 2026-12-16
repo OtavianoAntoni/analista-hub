@@ -3,6 +3,16 @@
 > Resumo para quem usa o app. Uma seção por versão, no máximo ~10 itens, agrupados por tema.
 > Sem ID interno, sem nome de arquivo, sem detalhe técnico — o texto detalhado fica no `PATCHLOG.md`.
 
+## 2.5.4 — 16/12/2026
+
+**Correções**
+
+- **Atualização não deixa mais o app sem abrir.** Quando a troca de pasta encontrava o programa em
+  uso (por exemplo, uma janela reaberta durante a troca), a instalação ficava com metade de cada
+  versão e o app não abria mais. Agora a troca só acontece com a pasta livre; caso contrário a versão
+  anterior fica intacta e o app continua abrindo. Se o app parecer ter fechado ao atualizar, aguarde
+  a reabertura automática — não abra outra janela nesse intervalo.
+
 ## 2.5.3 — 16/12/2026
 
 **Novidades**

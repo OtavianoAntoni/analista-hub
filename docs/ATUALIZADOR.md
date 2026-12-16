@@ -43,6 +43,14 @@ verificável em `config.local.json` e impede os dois de divergirem.
   `PendingUpdateVersion`, `NotifiedUpdateVersion` e o resultado em cache.
 - `UpdateFeedUrl` em `settings.json` (endereço fixo, legado) **desliga** a consulta por canal; o log
   avisa quando ele está presente.
+- **Troca de pasta só com a pasta livre** (`UPD-013`). O `apply-update.cmd` só encosta na instalação
+  se o rename atômico de `AnalistaHub` → `AnalistaHub.old` passar; se algum processo ainda usa um
+  arquivo de dentro dela (inclusive uma instância reaberta durante a troca), tenta por até 60 s e
+  então **aborta com a pasta intacta** (`exit /b 4`, log `pasta em uso ha 60s`). Enquanto a troca
+  está agendada existe `%LOCALAPPDATA%\AnalistaHub\update\aplicando.lock`: com ele, o app não abre
+  instância nova nem relança a si mesmo. Ele é apagado pelo script antes de abrir o app novo (e em
+  todos os outros caminhos); órfão expira em 15 min. **Nunca** volte a fazer `robocopy` por cima da
+  pasta viva: em 16/12/2026 isso deixou a instalação com metade de cada versão.
 - **Asset publicado é imutável** (`UPD-011`). O pacote é self-contained e **não é reprodutível byte a
   byte**: cada build da mesma tag gera outro zip, de outro tamanho. A release tem quatro peças que
   precisam contar a mesma história — o zip, o `latest.json` do release, o `<zip>.sha256` e o

@@ -3,6 +3,56 @@
 > Formato: o resumo conta o que mudou para quem usa; o detalhamento fica separado por
 > **Adicionados**, **Corrigido** e **Removidos**. Cada item diz como foi verificado.
 
+## 2.5.4 — 16/12/2026
+
+**Resumo.** Correção da troca de pasta do atualizador (**UPD-013**). Numa instalação em uso a troca
+podia falhar no meio e deixar a pasta com metade de cada versão — depois disso todo start morre em
+`XamlParseException` (aconteceu com a 2.5.3 em 16/12/2026). Agora o rename atômico da pasta é o
+portão: pasta em uso = espera e, persistindo, **aborta intacta**; uma instância que tente abrir
+durante a troca é impedida por lock; e o processo que agendou a troca sai na hora, não ~1 min depois.
+
+### Corrigido
+
+- **UPD-013 — troca de pasta destruía a instalação quando o app ressuscitava.** Cadeia observada no
+  `apply.log`/`hub.log` de 16/12/2026: o app agendou a troca (pid 9308) e chamou
+  `Application.Exit()`, mas o processo ficou **52 s** vivo (o host WinUI segura o exit); o
+  `EnsureMainWindow` viu a janela morta e chamou `RelaunchSelf` (**nova instância**, 10:24:39); o
+  script só esperava o pid 9308, então seguiu para `move DST BAK` com a pasta travada; o fallback
+  fazia `robocopy SRC -> DST` **por cima da pasta viva** e parou em `Acesso negado` (ERRO 32/1224);
+  o rollback também não conseguiu apagar/renomear (arquivos travados) e sobrou
+  `nao foi possivel reverter; copia antiga em AnalistaHub.old`. A pasta ficou com 74 de 361
+  arquivos (dll/exe da 2.5.1 + Assets/xbf da 2.5.3) e o app não abria mais.
+  Correções: `BuildApplyScript` tenta `move DST BAK` até 60× (1 s) e, se não passar, `:busy` sai com
+  exit 4 **sem tocar na pasta** (o `:copyway` com robocopy por cima da instalação viva foi removido);
+  `UpdateService.UpdateEmAndamento()` lê `update\aplicando.lock` (escrito ao agendar, apagado pelo
+  script em todos os caminhos, inclusive antes de abrir o app novo, e expira em 15 min) e bloqueia
+  `App.OnLaunched` e `EnsureMainWindow` (sem instância nova, sem `RelaunchSelf`); `ExitForUpdate`
+  chama `Environment.Exit(0)` 1,5 s depois de `Application.Exit()`.
+  Verificado por `build/test-upd013-apply.py` (o script real gerado por `--update-script`, em
+  sandbox): invariantes (sem robocopy, lock apagado antes do `start`), **pasta travada → exit 4 e
+  destino intacto**, pasta livre → exit 0 e troca feita; e por execução com `aplicando.lock` no
+  perfil de teste → o app sai registrando "atualização sendo aplicada — instância nova não abre".
+- **Recuperação da instalação do dono** (fora do pacote, registro para quem for repetir): a pasta
+  quebrada foi substituída pelo zip oficial da 2.5.3 (sha256 conferido contra o manifesto,
+  `d56e70b3…`); `dist\AnalistaHub.broken-20261216` guarda a pasta mista para conferência e
+  `dist\AnalistaHub.old` a 2.5.1 anterior.
+
+### Adicionados
+
+- **`--update-script <payload> <instalacao>`** — imprime o `apply-update.cmd` que seria agendado, sem
+  agendar nada. É o que deixa o script de troca testável fora da pasta de produção.
+
+### Verificação (16/12/2026)
+
+```
+dotnet build src\AnalistaHub\AnalistaHub.csproj -c Debug   # 0 erros
+AnalistaHub.exe --version                 # {"ok":true,"version":"2.5.4"}
+python build\test-upd013-apply.py         # 15 casos: invariantes, pasta travada, pasta livre
+python build\test-upd011-app.py           # retomada com Range + manifesto divergente
+python build\test-update-flow.py          # UPD-006 sem regressão
+python build\test-canal-update.py         # canais, pré-release, rebaixamento, pacote
+```
+
 ## 2.5.3 — 16/12/2026
 
 **Resumo.** A `beta` (2.5.0, 2.5.1 e o 2.5.2 que estava no working tree) entra na `main` (2.4.3 e
