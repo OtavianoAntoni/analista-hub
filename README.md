@@ -1,5 +1,4 @@
 # Analista Hub
-<img width="1280" height="720" alt="QuickSearchFirstImpression-ezgif com-video-to-gif-converter" src="https://github.com/user-attachments/assets/d034ff04-b6f6-4d77-a9c1-9fa8d329b515" />
 
 Aplicativo Windows que reúne as ferramentas de análise em um só lugar: uma **busca rápida**
 aberta por atalho global e uma **janela principal** onde cada ferramenta diz o que faz, como
@@ -10,12 +9,16 @@ executar e o que exige.
 Baixe o instalador da última versão em **[Releases](https://github.com/OtavianoAntoni/analista-hub/releases/latest)** (`AnalistaHub-Setup-<versão>.exe`) ou use o pacote portátil `.zip`, que não pede administrador nem instala runtime.
 
 ## As ferramentas
-- Consulta SN: Devolve o Serial Number pelo IP digitado
-- MACVendor: Devolve o Fabricante do MAC consultado
-- Consulta SSE: Lista Anatel com todas as siglas de cidades Brasileiras 
+
+<img width="643" height="306" alt="Consulta-SN-janela" src="https://github.com/user-attachments/assets/61c49b78-344b-426a-9af2-cbe3ed95ced8" />
+- **Consulta SN:** Devolve o Serial Number pelo IP digitado
+<img width="643" height="306" alt="MACVendor" src="https://github.com/user-attachments/assets/58318832-1266-4fdb-87a6-ce7f8bea3607" />
+- **MACVendor:** Devolve o Fabricante do MAC consultado
+<img width="746" height="559" alt="Consulta-SSE-completa" src="https://github.com/user-attachments/assets/2744eaf6-e634-44e4-a541-7b08c0d60321" />
+- **Consulta SSE:** Lista Anatel com todas as siglas de cidades Brasileiras 
 
 ## As janelas
-
+<img width="643" height="266" alt="Palette-busca" src="https://github.com/user-attachments/assets/3920ee1f-72b3-4152-a1c8-7887e4229089" />
 ### Busca rápida
 
 Um campo flutuante que abre com `Ctrl+Alt+Space` ou seu atalho customizado por cima de qualquer janela. Digite o nome (ou parte do nome) da ferramenta, use `↑` `↓` para escolher e `Enter` para abrir — `Esc` fecha. 
@@ -47,4 +50,3 @@ Especificação de comportamento: `SPEC.md`. Regras que toda ferramenta segue: `
 
 Os manifestos embutidos apontam para serviços **internos** de uma rede corporativa. Este
 repositório existe para desenvolvimento e não deve ser tornado público sem revisar esses endereços.
-<img width="1280" height="720" alt="QuickSearchFirstImpression-ezgif com-video-to-gif-converter" src="https://github.com/user-attachments/assets/e3b4d965-bac2-4e74-aa4e-c76d5fd43c27" />
