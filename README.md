@@ -10,11 +10,8 @@ Baixe o instalador da última versão em **[Releases](https://github.com/Otavian
 
 ## As ferramentas
 
-<img width="643" height="306" alt="Consulta-SN-janela" src="https://github.com/user-attachments/assets/61c49b78-344b-426a-9af2-cbe3ed95ced8" />
 - **Consulta SN:** Devolve o Serial Number pelo IP digitado
-<img width="643" height="306" alt="MACVendor" src="https://github.com/user-attachments/assets/58318832-1266-4fdb-87a6-ce7f8bea3607" />
 - **MACVendor:** Devolve o Fabricante do MAC consultado
-<img width="746" height="559" alt="Consulta-SSE-completa" src="https://github.com/user-attachments/assets/2744eaf6-e634-44e4-a541-7b08c0d60321" />
 - **Consulta SSE:** Lista Anatel com todas as siglas de cidades Brasileiras 
 
 ## As janelas
