@@ -187,3 +187,44 @@ jobs:
           Start-Sleep -Seconds 3   # deixa o push do manifesto aparecer na API
           ./build/check-release.ps1 -Tag '${{ steps.v.outputs.tag }}' -Branch '${{ steps.v.outputs.channel }}'
           if ($LASTEXITCODE -ne 0) { throw "release incoerente: zip x manifesto x .sha256 x branch discordam (UPD-011)" }
+
+      # Espelho GitLab (fallback do app): o GitHub é o primário, o GitLab precisa ter o mesmo
+      # manifesto e o mesmo pacote. O token vive em Settings -> Secrets -> GITLAB_TOKEN (uma vez,
+      # scope api, role Developer). Sem o segredo o release segue válido e o espelho é pulado com
+      # aviso — nunca falha a publicação principal por causa do espelho.
+      - name: "Espelhar no GitLab - canal main (pacote + manifesto + release)"
+        if: steps.v.outputs.channel == 'main'
+        shell: pwsh
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+        run: |
+          if (-not $env:GITLAB_TOKEN) {
+            Write-Host '::warning::GITLAB_TOKEN ausente - espelho do canal main pulado'
+            exit 0
+          }
+          ./build/gitlab-release.ps1 -Version '${{ steps.v.outputs.version }}'
+
+      # Canal beta: o app le /-/raw/beta/latest.json, entao o que importa e o arquivo na branch beta
+      # do GitLab. (O beta e canal de teste: o pacote continua no release do GitHub.)
+      - name: "Espelhar manifesto do canal beta no GitLab"
+        if: steps.v.outputs.channel == 'beta'
+        shell: pwsh
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+        run: |
+          if (-not $env:GITLAB_TOKEN) {
+            Write-Host '::warning::GITLAB_TOKEN ausente - manifesto beta no GitLab nao atualizado'
+            exit 0
+          }
+          $versao = '${{ steps.v.outputs.version }}'
+          $tag = '${{ steps.v.outputs.tag }}'
+          $json = Get-Content dist/release/latest.json -Raw
+          $headers = @{ 'PRIVATE-TOKEN' = $env:GITLAB_TOKEN }
+          $api = 'https://gitlab.com/api/v4/projects/otavianoantoni%2Fanalista-hub/repository/files/latest.json'
+          $existe = $true
+          try { Invoke-RestMethod -Uri "$api?ref=beta" -Headers $headers -TimeoutSec 60 | Out-Null }
+          catch { $existe = $false }
+          $corpo = @{ branch = 'beta'; content = $json; commit_message = "canal beta: manifesto $versao ($tag)" } | ConvertTo-Json
+          Invoke-RestMethod -Method $(if ($existe) { 'Put' } else { 'Post' }) -Uri $api -Headers $headers -ContentType 'application/json' -Body $corpo -TimeoutSec 120 | Out-Null
+          Write-Host "manifesto beta gravado no GitLab (branch beta): versao $versao"
+

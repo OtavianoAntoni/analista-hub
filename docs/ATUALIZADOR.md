@@ -105,22 +105,41 @@ O job publica a release e grava o `latest.json` **na raiz da branch do canal**
 
 ### 5.1 Espelho GitLab (o fallback do app)
 
-O release no GitLab **não é automático**: o app lê o permalink
+O release no GitLab **é automático** desde 16/12/2026: o próprio `.github/workflows/release.yml`,
+depois do gate de coerência, espelha o que o GitHub publicou. O app lê o permalink
 `…/-/releases/permalink/latest/downloads/latest.json`, que só existe depois de criar o release lá.
-Depois que o GitHub publicou:
+
+**Configuração, uma vez só:** criar um *project access token* no GitLab (scope `api`, role
+**Developer** ou maior) e guardá-lo em GitHub → Settings → Secrets and variables → Actions →
+`GITLAB_TOKEN`. A partir daí nenhum comando manual carrega token:
+
+```
+tag v2.5.5          → release no GitHub (primário) → job "Espelhar no GitLab" (canal main)
+tag v2.5.6-beta.1   → pré-release no GitHub        → job "Espelhar manifesto do canal beta"
+```
+
+- **main:** o job roda `build/gitlab-release.ps1 -Version <x.y.z>`: baixa o zip do release do
+  GitHub, confere o `sha256` contra o manifesto, sobe zip + `latest.json` (com a `url` apontando para
+  o permalink do GitLab) no *generic package registry*, cria o release com *direct asset links* e
+  verifica o permalink.
+- **beta:** grava `latest.json` na branch `beta` do GitLab (é de lá que o app lê
+  `/-/raw/beta/latest.json`); o pacote do beta continua no release do GitHub.
+- **Sem o segredo** o release principal **não falha**: o job só avisa
+  (`::warning::GITLAB_TOKEN ausente`) e o espelho é pulado.
+- **Manualmente** (republicar uma versão que já existe, por exemplo depois de trocar o token):
 
 ```powershell
 $env:GITLAB_TOKEN = 'glpat-...'      # scope api E role Developer no projeto
 powershell -ExecutionPolicy Bypass -File build\gitlab-release.ps1 -Version 2.4.2
 ```
 
-O script confere o `sha256` do pacote baixado contra o manifesto do GitHub, sobe zip + `latest.json`
-no *generic package registry*, cria (ou atualiza) o release com *direct asset links* e verifica o
-permalink no fim. `-DryRun` mostra o plano sem escrever.
+`-DryRun` mostra o plano sem escrever. O token nunca é impresso.
 
 **Token:** scope não basta — o *role* do token no projeto precisa ser **Developer (30)** ou maior.
 Um project access token criado como Guest tem `api` e mesmo assim leva 403 em
 `POST /releases` e em `PUT /packages/generic/…`. Se o script falhar com 403 nesses dois, é isso.
+Project access tokens **expiram** (no máximo 1 ano): quando vencer, gere outro e troque o segredo no
+GitHub — é o único momento em que alguém mexe no token.
 
 Estado verificado em 04/12/2026 (antes do patch): existiam as releases `v2.1.0 … v2.4.1`, **nenhuma
 beta**, e `latest.json` **só na branch `main`** — por isso o canal beta respondia 404. Antes de
