@@ -135,6 +135,12 @@ public sealed partial class VscLogWindow : Window
     /// <summary>Chip "automática": roteia o número pelo DDD (VSC-005).</summary>
     private ToggleButton? _autoChip;
 
+    /// <summary>
+    /// Resultado da última sonda de proxy, uma por aparelho da rota (VSC-006). Alimenta a linha do
+    /// cabeçalho e a evidência copiada — as duas leem daqui, então nunca divergem.
+    /// </summary>
+    private List<ProxyCheck> _proxies = new();
+
     /// <summary>Último "DDD x → Aparelho" resolvido, mostrado no estado.</summary>
     private string _routeNote = "";
 
@@ -557,6 +563,11 @@ public sealed partial class VscLogWindow : Window
             var origem = (OriginBox.Text ?? "").Trim();
             var minutes = SelectedMinutes();
 
+            // VSC-006: a sonda do proxy sai junto com a leitura do log — UDP com timeout curto, então
+            // não atrasa a lista. Só roda quando o analista pede uma consulta (decisão de produto);
+            // a escuta não sonda, para não bater no SBC a cada ciclo.
+            var proxyTask = Task.WhenAll(fleet.Select(h => SipProbe.CheckAsync(h.Label, h.Proxy, 1500, ct)));
+
             var scans = await Task.WhenAll(fleet.Select(h =>
                 VscLog.ScanAsync(h, number, origem.Length > 0 ? origem : null, minutes, ct))).ConfigureAwait(true);
 
@@ -591,6 +602,16 @@ public sealed partial class VscLogWindow : Window
 
             FileText.Text = DescribeFiles(scans) +
                             (relogios.Count > 0 ? " · " + string.Join(" · ", relogios) : "");
+
+            // VSC-006: o estado do proxy entra no cabeçalho junto do estado do log. Falha da sonda não
+            // pode derrubar a consulta — se ela explodir, a linha simplesmente não aparece.
+            try { _proxies = (await proxyTask.ConfigureAwait(true)).ToList(); }
+            catch (Exception ex)
+            {
+                AppPaths.Log("VscLog proxy: " + ex.Message);
+                _proxies = new List<ProxyCheck>();
+            }
+            ShowProxyState();
 
             // janela efetiva: o teto de cada aparelho pode ser diferente (R8 — custo, não limitação técnica)
             var janelas = scans.Where(s => s.Ok).Select(s => s.MinutesUsed).Distinct().OrderBy(x => x).ToList();
@@ -842,12 +863,12 @@ public sealed partial class VscLogWindow : Window
             : _selected is null ? "ver linhas cruas" : $"ver {_selected.Records.Count} linhas cruas";
     }
 
-    /// <summary>Recorte pronto para o ticket: cabeçalho, rotas, mídia, CDR e veredito.</summary>
+    /// <summary>Recorte pronto para o ticket: cabeçalho, proxy da região, rotas, mídia, CDR e veredito.</summary>
     private void CopyEvidence()
     {
         if (_selected is null) return;
         var session = _selected;
-        var text = VscLog.Evidence(session);
+        var text = VscLog.Evidence(session, ProxyEvidenceFor(session.Vsc));
         if (ClipboardService.SetText(text))
         {
             CopiedText.Visibility = Visibility.Visible;
@@ -860,6 +881,38 @@ public sealed partial class VscLogWindow : Window
     }
 
     // ------------------------------------------------------------------ utilidades
+
+    /// <summary>
+    /// Desenha o estado do proxy no cabeçalho (VSC-006): uma frase por aparelho da rota, com a cor do
+    /// pior estado — a leitura é "posso confiar neste tronco agora?". Sem proxy configurado a linha
+    /// aparece em tom neutro, dizendo que falta configuração em vez de inventar um estado.
+    /// </summary>
+    private void ShowProxyState()
+    {
+        if (_proxies.Count == 0) { ProxyText.Visibility = Visibility.Collapsed; return; }
+
+        ProxyText.Text = string.Join(" · ", _proxies.Select(p => p.HeaderText));
+        ProxyText.Visibility = Visibility.Visible;
+
+        var configurados = _proxies.Where(p => p.Configured).ToList();
+        var cor = configurados.Count == 0 ? UiKit.Unknown
+                : configurados.All(p => p.State == ProxyState.Ok) ? UiKit.Ok
+                : configurados.Any(p => p.State == ProxyState.Down) ? UiKit.Bad
+                : UiKit.Warn;
+        ProxyText.Foreground = new SolidColorBrush(cor);
+
+        // o log é a testemunha da tela nas verificações sem foco (a captura por PrintWindow pode sair
+        // branca em 125%): aqui fica o texto exato que o cabeçalho mostra e a cor aplicada.
+        AppPaths.Log($"VscLog proxy: «{ProxyText.Text}» cor={cor} " +
+                     string.Join(" | ", _proxies.Select(p => $"{p.Label}={p.State}" +
+                         (p.Ip.Length > 0 ? $" ip={p.Ip}" : ""))));
+    }
+
+    /// <summary>Linha de proxy do aparelho que atendeu a sessão, para o recorte do ticket.</summary>
+    private string? ProxyEvidenceFor(string vscLabel) =>
+        _proxies.FirstOrDefault(p => p.Configured &&
+                                     string.Equals(p.Label, vscLabel, StringComparison.OrdinalIgnoreCase))
+                ?.EvidenceLine;
 
     private void SetStatus(string text) => StatusText.Text = text;
 }

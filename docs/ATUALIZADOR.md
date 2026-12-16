@@ -1,6 +1,6 @@
 # Atualizador — canais, diagnóstico e publicação
 
-Doc de referência do canal de atualização depois do patch **2.4.5 (UPD-004 … UPD-008, UPD-011)**. O
+Doc de referência do canal de atualização depois do patch **2.5.3 (UPD-004 … UPD-008, UPD-011)**. O
 comportamento normativo está em `SPEC.md` §7.2; aqui ficam o procedimento e o diagnóstico.
 
 ## 1. Como o app consulta

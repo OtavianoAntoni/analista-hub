@@ -3,29 +3,96 @@
 > Resumo para quem usa o app. Uma seção por versão, no máximo ~10 itens, agrupados por tema.
 > Sem ID interno, sem nome de arquivo, sem detalhe técnico — o texto detalhado fica no `PATCHLOG.md`.
 
-
-## 2.4.5 — 16/12/2026
+## 2.5.3 — 16/12/2026
 
 **Novidades**
 
-- **VSC Log Monitor**: uma janela só para acompanhar o log dos VSCs e responder o que aconteceu com
-  uma tentativa de ligação — rota tentada, portas de áudio e veredito. Os servidores são cadastrados
-  na página da própria ferramenta.
-- **Vários servidores do VSC de uma vez**: uma linha por servidor, só com o endereço se você quiser
-  (sem precisar inventar um rótulo) — dá para colar a lista inteira.
+- **VSC Log Monitor**: janela própria para acompanhar o log dos VSCs e responder o que aconteceu com
+  uma tentativa de ligação — rota, mídia e veredito. O **proxy SIP da região** aparece no cabeçalho
+  (verde quando responde ao teste, amarelo quando só há caminho, vermelho quando não há caminho) e
+  entra na evidência copiada. Os servidores são cadastrados na página da ferramenta: **uma linha por
+  servidor**, só o endereço já basta, com teto, DDDs e proxy opcionais.
 - **Ferramenta sem configuração não abre vazia**: o app avisa o que falta, leva direto à página da
   ferramenta e destaca o campo que precisa ser preenchido.
+- **Toda a interface segue a cor de destaque do Windows** — títulos, destaques, ícones, botões,
+  chaves, seleção de lista e foco dos campos — e acompanha a mudança da cor com o app aberto, sem
+  reiniciar. O tom fica 7% menos saturado e, se a cor escolhida deixar o texto difícil de ler, o app
+  ajusta sozinho.
+- **Cada ferramenta ganhou um botão de ligar/desligar no menu lateral.** Desligada, ela sai do Início
+  e da busca rápida, o atalho avisa "Ferramenta desativada" e a página fica bloqueada com
+  **Reativar**.
+- O **aviso de resultado** e o **painel da Consulta SSE** podem ser **arrastados** pela barra de
+  cima; em Configurações → **Janelas** você escolhe se o app lembra onde você deixou cada um.
 
 **Correções**
 
-- O aviso de nova versão **não mostra mais** o texto "fixo — feche quando quiser", e o rodapé do
-  aviso não sai mais cortado (o botão "Baixar" aparecia fora da janela).
-- A janela do VSC Log ficou mais limpa: sem ícone nem nome repetido no cabeçalho.
-- Atualização por endereço não seguro (`http://` fora da própria máquina) deixou de ser aceita.
-- As credenciais passaram a ser gravadas de tal forma que uma interrupção no meio da gravação não
-  apaga o que já estava salvo.
-- O log do app agora tem tamanho máximo e não perde linha quando duas rotinas escrevem ao mesmo tempo.
-- Valores com aspas “tipográficas” (as curvas) não quebram mais o comando enviado às ferramentas.
+- O aviso de nova versão não mostra mais o texto "fixo — feche quando quiser", e o rodapé do aviso
+  não sai mais cortado; a janela do VSC Log ficou sem ícone nem nome repetido no cabeçalho.
+- **Atualização que para no meio do download** agora continua de onde parou, e endereço de atualização
+  não seguro (`http://` fora da própria máquina) passou a ser recusado.
+- Em Configurações → **Atualizações**, o botão **"O que mudou nesta versão"** mostra o texto
+  formatado (títulos, listas e negrito), do mesmo jeito que o aviso que abre depois de atualizar.
+- Servidor e credenciais do Consulta SN mais simples: o campo do servidor **grava com Enter** (ou
+  junto com "Testar conexão") e o botão **Apagar** remove usuário e senha de uma vez, perguntando
+  antes.
+- Credenciais e log mais resistentes: uma interrupção na gravação não apaga o que já estava salvo, o
+  log tem tamanho máximo e não perde linha quando duas rotinas escrevem juntas; valores com aspas
+  “tipográficas” não quebram mais o comando enviado às ferramentas.
+
+## 2.5.2 — 09/12/2026
+
+**Novidades**
+
+- **O painel do VSC Log agora diz se o proxy da região está de pé.** Ao consultar um número, o app
+  testa o proxy daquela região e mostra no cabeçalho: verde para "respondeu", amarelo para "o caminho
+  existe mas o proxy não respondeu ao teste", vermelho para "não há caminho" — e cinza quando o proxy
+  ainda não foi informado.
+- **O proxy entra na evidência do chamado.** O texto copiado passa a trazer a linha do teste, com o
+  endereço e o tempo de resposta: é o que sustenta "o tronco estava no ar" na conversa com o NOC.
+- **Um teste do proxy fora do painel**, para quando se quer só a resposta: `--sip-probe`.
+
+**Correções**
+
+- A lista de servidores do VSC não perde mais os DDDs das regiões quando o proxy é informado na mesma
+  linha.
+- Abrir o painel já consultando e abrir já escutando voltaram a funcionar pela linha de comando, como o
+  guia descreve.
+
+## 2.5.1 — 04/12/2026
+
+**Novidades**
+
+- **Atualização sem intervenção**: quando o download termina, o app instala e reabre sozinho. Se
+  preferir decidir na hora, há um interruptor em Configurações → Atualizações.
+- **Aviso de configuração faltando**: abrir uma ferramenta que ainda não tem o servidor (ou a lista de
+  servidores) configurado não abre uma tela vazia — o app avisa o que falta, leva direto ao lugar de
+  preencher e destaca o campo.
+- **Vários servidores do VSC de uma vez**: uma linha por servidor, só com o endereço se quiser; dá
+  para colar a lista inteira.
+
+**Correções**
+
+- A atualização não para mais em "100%" esperando um clique.
+- O aviso de nova versão não mostra mais o texto "fixo — feche quando quiser", e o rodapé do aviso não
+  fica mais cortado.
+- A janela do VSC Log ficou mais limpa, sem ícone nem nome repetido no cabeçalho.
+- O pacote da versão de teste voltou a trazer a escolha de canal (estável/teste) nas Configurações.
+
+## 2.5.0 — 04/12/2026
+
+**Novidades**
+
+- **VSC Log Monitor**: uma janela só para acompanhar o log SIP dos VSCs enquanto ele chega, com
+  filtros — sem precisar disparar consulta para ver o que está entrando.
+- Endurecimento de segurança: o app recusa canal de atualização por endereço não seguro e passou a
+  gravar as credenciais de forma que uma interrupção no meio da gravação não apague o que já estava
+  salvo. O log do app agora tem tamanho máximo e não perde linha quando duas rotinas escrevem juntas.
+
+**Correções**
+
+- Valores com aspas “tipográficas” (as curvas) podiam quebrar o comando enviado às ferramentas;
+  agora são tratados como texto comum.
+- Atualização por `http://` (fora da própria máquina) deixou de ser aceita.
 
 ## 2.4.4 — 15/12/2026
 

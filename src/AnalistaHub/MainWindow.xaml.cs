@@ -864,7 +864,7 @@ public sealed partial class MainWindow : Window
             FontFamily = new FontFamily("Consolas"),
             FontSize = 12.5,
             Height = 96,
-            PlaceholderText = "VSC 1|192.0.2.10|30",
+            PlaceholderText = "VSC 1|192.0.2.10|30|11,21|sip1.exemplo.com",
             Text = string.Join(Environment.NewLine, LocalConfig.GetList("vsc-log.vscs"))
         };
 
@@ -901,12 +901,15 @@ public sealed partial class MainWindow : Window
             ToolPanels.ReloadFleet();
         };
 
-        painel.Children.Add(Muted("Uma linha por servidor: endereço[:porta] ou RÓTULO|endereço[:porta]|teto_em_min|DDDs. " +
-                                  "Exemplos: 192.0.2.10 e VSC 1|192.0.2.11|30|11,21 — porta 80 quando não informada. " +
+        painel.Children.Add(Muted("Uma linha por servidor: endereço[:porta] ou RÓTULO|endereço[:porta]|teto_em_min|DDDs|proxy. " +
+                                  "Exemplos: 192.0.2.10 e VSC 1|192.0.2.11|30|11,21|sip1.exemplo.com — porta 80 quando não informada. " +
                                   "Sem rótulo, o endereço é o nome do servidor na tela. " +
                                   "O teto de janela é o custo da leitura: o aparelho mais movimentado gasta " +
                                   "~15 s por minuto de log (sem teto, 30 min). Os DDDs fazem a ferramenta " +
                                   "consultar só o servidor da região do número; sem eles, consulta todos. " +
+                                  "O proxy (5º campo, porta SIP 5060 quando não informada) é o SBC daquela região: " +
+                                  "é ele que o painel testa a cada Consultar para dizer Proxy: OK no cabeçalho — " +
+                                  "sem ele, nenhum proxy é testado. " +
                                   "Estes dados ficam só nesta máquina."));
         painel.Children.Add(caixa);
         painel.Children.Add(salvar);

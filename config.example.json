@@ -6,13 +6,13 @@
     "Sem uma chave, a ferramenta continua aparecendo, mas avisa o que falta em --check-tools (campo avisos).",
     "As chaves sse-rede.* são OPCIONAIS: sem elas o app procura a lista de NMs sozinho (ver docs/INSTALADOR.md).",
     "As chaves updater.* definem o canal de atualização (updater.channel = main|beta). A escolha feita em Configurações → Atualizações vence este arquivo e é gravada aqui também; updater.branch é a chave antiga, ainda lida quando updater.channel não existe. Ver docs/ATUALIZADOR.md.",
-    "vsc-log.vscs: uma entrada por servidor. Vale RÓTULO|endereço[:porta]|teto_em_min|DDDs (teto e DDDs opcionais) ou só o endereço — sem rótulo, o endereço é o nome na tela."
+    "vsc-log.vscs: uma entrada por servidor. Vale RÓTULO|endereço[:porta]|teto_em_min|DDDs|proxy_SIP (só o endereço é obrigatório) ou só o endereço — sem rótulo, o endereço é o nome na tela. O proxy (5º campo, host[:porta], porta 5060) é o SBC SIP daquela região: é ele que a sonda de vida consulta em cada Consultar do painel e no --vsc-scan."
   ],
   "mkt-serial.host": "CHANGEME-host-do-inventario",
   "mkt-serial.url": "http://CHANGEME-host-do-inventario:3113/api/auth_ep",
   "mkt-serial.cofre": "CHANGEME-caminho-do-cofre-de-credenciais",
   "vsc-log.vscs": [
-    "VSC 1|CHANGEME-endereco-do-vsc|30",
+    "VSC 1|CHANGEME-endereco-do-vsc|30|11,21|CHANGEME-proxy-sip-da-regiao",
     "VSC 2|CHANGEME-endereco-do-vsc|10",
     "CHANGEME-endereco-do-vsc"
   ],

@@ -3,22 +3,23 @@
 > Formato: o resumo conta o que mudou para quem usa; o detalhamento fica separado por
 > **Adicionados**, **Corrigido** e **Removidos**. Cada item diz como foi verificado.
 
+## 2.5.3 — 16/12/2026
 
-## 2.4.5 — 16/12/2026
-
-**Resumo.** A `beta` (2.5.0 × 2.5.1) entra na `main` (2.4.3 × 2.4.4). O canal estável passa a ter o
-**VSC Log Monitor** (ferramenta `kind: "panel"`), a **trava de configuração CFG-007**, o **aviso de
-atualização sem a legenda (UPD-008)**, **VSC-001/VSC-002** e as correções de segurança do 2.5.0, junto
-do **acento do Windows (UI-006)**, **visibilidade por ferramenta (CFG-008)**, **atalho como componente
-único (CFG-009)**, **MKT-006**, **popups movíveis (UI-007)** e **markdown no "O que mudou" (UPD-012)** do
+**Resumo.** A `beta` (2.5.0, 2.5.1 e o 2.5.2 que estava no working tree) entra na `main` (2.4.3 e
+2.4.4). O canal estável passa a ter o **VSC Log Monitor** (ferramenta `kind: "panel"`) com a **prova de
+vida do proxy SIP (VSC-006)**, a **trava de configuração CFG-007**, o **aviso de atualização sem a
+legenda (UPD-008)**, **VSC-001/VSC-002** e as correções de segurança do 2.5.0, junto do **acento do
+Windows (UI-006)**, **visibilidade por ferramenta (CFG-008)**, **atalho como componente único
+(CFG-009)**, **MKT-006**, **popups movíveis (UI-007)** e **markdown no "O que mudou" (UPD-012)** do
 2.4.4. As duas linhas já dividiam o mesmo código em três pontos — UPD-006 (backport seletivo na 2.4.3),
-UPD-011 e o canal por branch —; os detalhes de cada item continuam nas seções 2.5.1, 2.5.0, 2.4.4 e
-2.4.3 abaixo.
+UPD-011 e o canal por branch. O número 2.5.3 fica acima de tudo que já foi publicado (2.4.4 na main,
+2.5.1 no beta), então as duas branches passam a apontar para o mesmo commit.
 
 ### Como os conflitos foram resolvidos
 
 - **`Cli.cs`** — união das flags (`--tool-status`, `--diagnostico`, `--accent`, `--tool-visibility` do
-  `main` + `--vsc-scan`, `--vsc-servers` do `beta`) e dos `case`, cada um no seu bloco.
+  `main` + `--vsc-scan`, `--vsc-servers`, `--sip-probe`, `--vsc`, `--vsc-live` do `beta`) e dos `case`,
+  cada um no seu bloco.
 - **`App.xaml.cs`** — mantidos `GerarDiagnosticoAbrindo` (main) **e** `GoToToolConfig` (beta). No atalho
   de ferramenta, a trava de ferramenta desativada (CFG-008) fica **antes** da trava de configuração
   (CFG-007), preservando a precedência OFF > config incompleta > OK.
@@ -30,27 +31,43 @@ UPD-011 e o canal por branch —; os detalhes de cada item continuam nas seçõe
 - **`UpdateService.cs`** — mantido o download com retomada `Range` e conferência de tamanho (UPD-011) e
   o `IsPreRelease`/`IsAllowedRemote` do beta; `Cmd` (escape de `%`) ficou definido uma única vez.
 - **`SettingsService.cs`** — só o comentário do `AutoInstallUpdate` divergia; fica o texto do beta.
-- **`AnalistaHub.csproj`** — `<Version>2.4.5</Version>`, com o `Markdig 1.6.0` do 2.4.4.
+- **`AnalistaHub.csproj`** — `<Version>2.5.3</Version>`, com o `Markdig 1.6.0` do 2.4.4; os dois lados
+  traziam um número diferente (2.4.5 × 2.5.2).
 - **`README.md`** — fica o README curto do 2.4.4; a seção `kind: "panel"` do README antigo do beta foi
   para `Documentacao_Tecnica.md`, onde o 2.4.4 já tinha movido a documentação técnica (junto de
   `--vsc-scan` e `--vsc-servers`), e a tabela de ferramentas ganhou a linha do VSC Log Monitor.
-- **`latest.json`** — mantido o manifesto **publicado** da 2.4.4 na branch `main`; o `latest.json` do
-  beta (2.5.1, pré-release) não vai para a `main` — o `release.yml` sobrescreve este arquivo ao
-  publicar a 2.4.5.
-- **`CHANGELOG_PUBLIC.md`** — as entradas 2.5.1 e 2.5.0 (canal beta) foram dobradas na 2.4.5;
-  `PATCHLOG.md` mantém as seções 2.5.1 e 2.5.0 abaixo, para rastreabilidade.
+- **`latest.json`** — mantido o manifesto **publicado** da 2.4.4 na branch `main`; o manifesto do beta
+  (2.5.1, pré-release) não vai para a `main` — o `release.yml` sobrescreve este arquivo ao publicar a
+  2.5.3.
+- **`CHANGELOG_PUBLIC.md`** — a linha 2.5.x (2.5.2, 2.5.1, 2.5.0) e a linha 2.4.x (2.4.4, 2.4.3)
+  ficam em ordem de versão abaixo da 2.5.3; `PATCHLOG.md` mantém todas as seções para rastreabilidade.
 - **`mkt-serial.json`** — o `requiredConfig` do beta (chave `mkt-serial.host`, área "Servidor do
   inventário (IP ou host)") convive com o catálogo do MKT-006; `mkt_serial.ps1` ficou o do beta
   (dono do token em cache + match exato de IP), que não tinha alteração no main.
+- **`2.5.2` (VSC-006)** — estava no working tree da beta sem commit desde 09/12; entrou primeiro como
+  commit próprio na `beta` (`7efb8be`) e veio pelo merge, sem conflito de código (`VscLog.cs`,
+  `VscLogWindow`, `SipProbe.cs`, `Cli.cs` entraram pelo auto-merge).
 
-### Verificação (16/12/2026, worktree `merge/2.4.5`)
+### Correções de consistência pos-merge (kind panel x checagens que assumiam dataset ou script)
+
+- `ToolStatus.LocalProblem`, `MainWindow` (página da ferramenta) e `Diagnostico` (2 pontos) passaram a
+  usar `!tool.OpensPanel`: o `vsc-log` aparecia como "Script da ferramenta não encontrado".
+- `ToolStatus.LocalProblem` passou a reportar a exigência do CFG-007 como "Configuração incompleta" e
+  `AreaDeConfiguracao` devolve a seção declarada no manifesto ("Servidores do VSC").
+- `DestacarBloco` consulta `_areas` (sem caixa) em vez de comparar o título exato: o título do card é
+  CAIXA ALTA desde a UI-006, então a busca por texto exato errava.
+
+### Verificação (16/12/2026)
 
 ```
-dotnet build src\AnalistaHub\AnalistaHub.csproj -c Debug   # 0 erros (4 avisos CS0108 já existentes)
-AnalistaHub.exe --version                 # {"ok":true,"version":"2.4.5"}
+dotnet build src\AnalistaHub\AnalistaHub.csproj -c Debug   # 0 erros
+AnalistaHub.exe --version                 # {"ok":true,"version":"2.5.3"}
 AnalistaHub.exe --check-tools             # ok:true, 4 ferramentas, problemas []
 AnalistaHub.exe --update-channels         # canal beta (Configurações), cadeia GitHub+GitLab
-AnalistaHub.exe --vsc-servers "10.0.0.1\nVSC 2|10.0.0.2"   # 2 servidores, 0 problemas
+AnalistaHub.exe --vsc-servers "SP|10.0.0.1|10|11,44|sip1.exemplo.com\n10.0.0.2"
+                                          # 2 servidores, 0 problemas (5º campo preservado)
+AnalistaHub.exe --sip-probe 127.0.0.1:5060 --timeout 400
+                                          # estado alive, "ICMP responde", exit 1
 AnalistaHub.exe --accent                  # efetiva #8D8D8D, contraste 4,59 (AA)
 python build\test-cfg008.py               # todos os casos passaram
 python build\test-upd011-app.py           # retomada com Range + manifesto divergente
@@ -58,11 +75,208 @@ python build\test-update-flow.py          # UPD-006: verificando → instalando 
 python build\test-canal-update.py         # canais, pré-release, rebaixamento, pacote
 ```
 
+Capturas por HWND (modo de teste) em `evidence/merge-2.4.5/`: Configurações, VSC Log Monitor, bloqueio
+do CFG-007 destacando "SERVIDORES DO VSC".
+
 ### Nota de versão
 
-O número **2.4.5 fica abaixo da 2.5.1 já publicada no canal beta** (o app não rebaixa sozinho). Quem
-está no beta continua no beta; ao publicar a próxima versão de teste a partir de `beta`, a versão tem
-de subir (2.5.2 ou maior) para chegar a quem já está na 2.5.1.
+- A `main` e a `beta` passam a apontar para o **mesmo commit** (2.5.3). Quem estava no 2.5.1-beta recebe
+  a 2.5.3 pelo canal beta; quem estava no 2.4.4 recebe pelo canal main.
+- O próximo trabalho de teste sobe a versão a partir de 2.5.4-beta.x — não reuse 2.5.2 (já existe como
+  seção e como histórico da beta).
+
+## 2.5.2 — 09/12/2026
+
+**Resumo.** O painel do VSC Log passa a responder também "o proxy da região está de pé?": a cada
+**Consultar**, ele manda o mesmo `OPTIONS` do `sip-probe` para o proxy declarado na linha do aparelho
+e mostra `Proxy: OK (SP, 134 ms)` no cabeçalho, com a linha correspondente no recorte copiado. O
+estado tem três níveis medidos (SIP respondeu · só ICMP · sem caminho), porque nesta rede o pool
+público responde ping e aceita TCP mas descarta `OPTIONS`. Fecha também um gap de documentação: os
+flags `--vsc`, `--vsc-live` e `--rewind` estavam escritos no doc e não estavam ligados no app.
+
+### Adicionados
+
+- **VSC-006 — prova de vida do proxy SIP no painel do VSC Log.** O 5º campo da linha da frota
+  (`RÓTULO|endereço|teto|DDDs|proxy`) declara o SBC SIP daquela região (`host[:porta]`, 5060 quando
+  omitida). A cada **Consultar**, a sonda sai em paralelo com a leitura do log (teto de 1,5 s, não
+  atrasa a lista) e o cabeçalho mostra o veredito com cor:
+  `Proxy: OK (SP, 134 ms)` verde · `Proxy: sem resposta SIP (RJ — ICMP responde)` amarelo ·
+  `Proxy: sem caminho (RJ — sem SIP e sem ICMP (DNS ok))` vermelho · `Proxy: não configurado (SP)`
+  cinza. A escuta **não** sonda (não bate no SBC a cada ciclo) e sem proxy configurado nada é sondado.
+  Verificado em modo de teste: captura por HWND do cabeçalho (`proxy-ok-no-cabecalho.png` mostra
+  `Proxy: OK (RJ, 185 ms)` em verde — a captura exige esperar o painel pintar, senão vem frame
+  intermediário em branco) e texto/cor de todas as variações registrados no `hub.log`:
+  `«Proxy: OK (RJ, 167 ms)» cor=#FF6CD68A`,
+  `«Proxy: sem resposta SIP (RJ — ICMP responde)» cor=#FFE8B84B`,
+  `«Proxy: sem caminho (SP — sem SIP e sem ICMP (rota em loop — TTL expirado no caminho))» cor=#FFE87A7A`,
+  `«Proxy: não configurado (RJ)» cor=#FF8A8A8A`.
+- **Linha do proxy na evidência copiada.** O recorte do ticket ganhou, logo abaixo do cabeçalho,
+  `Proxy SP (sip1.exemplo.com): SIP/2.0 200 Ok · 134 ms · Server: VSC` — é o que sustenta "não era o
+  SBC" na conversa com o NOC. Verificado com um número real do log de SP: a evidência saiu com a linha
+  do proxy entre o `início` e a `origem`, e o próprio log confirma o alvo (`pedido
+  sip:…@<ip-do-proxy>:5060` = o IP para onde o nome do proxy resolve).
+- **`--sip-probe <host[:porta]> [--timeout ms]`** — a sonda sem painel, em JSON, com os mesmos códigos
+  de saída do script guiado (0 respondeu SIP · 1 silêncio com caminho · 2 DNS/entrada). Verificado:
+  `sip1.<região>.alloha.com` → `ok` / `SIP/2.0 200 Ok` / 142 ms; `alloha.com` → `alive` / `ICMP
+  responde`; `192.0.2.1` e `10.255.255.1` → `down`.
+- **Resolução por DNS público quando o DNS da estação não conhece o proxy.** Medido com o FQDN real de
+  RJ/MG/ES: o DNS corporativo devolve NXDOMAIN e o domínio resolve no `8.8.8.8` → `SIP/2.0 200 OK` em
+  294 ms. A sonda tenta o DNS do sistema, depois `8.8.8.8` e `1.1.1.1` (consulta A direta, sem
+  `nslookup`), e marca a evidência com `ip … (DNS público; o interno não conhece o nome)`. Verificado
+  com `--sip-probe`: `dns_publico: true` e `estado: ok` para o proxy de RJ/MG/ES; NE (IP) e SP (nome
+  interno) seguem resolvendo pelo DNS do sistema.
+- **Motivo do ICMP traduzido.** O vermelho passa a dizer *qual* foi o status, em vez de um "sem
+  caminho" mudo: `rota em loop — TTL expirado no caminho`, `ICMP sem resposta`, `host inalcançável`,
+  `rede inalcançável`. Necessário porque **`ping.exe`
+  conta TTL-expirado como recebido** — medido: destino inalcançável com `6/6, 0% de perda` e tracert em
+  loop (`172.16.x.x` repetido); a API devolve `TtlExpired` e a linha do proxy passa a dizer "rota em
+  loop". Verificado com `--sip-probe` no SBC de SP: `estado=down`, `sem SIP e sem ICMP (rota em loop —
+  TTL expirado no caminho)`.
+- **`--vsc-scan` passou a trazer o proxy**: bloco `proxies` no topo do JSON e `proxy` por VSC
+  (endereço, estado, status, ms, detalhe), com a mesma linha de evidência nas sessões.
+- **Flags `--vsc <numero> [--minutes N]`, `--vsc-live [--rewind N]`** agora existem de fato no app
+  (estavam em `docs/FERRAMENTA-VSC-LOG.md` §7 e não estavam ligadas em `App.xaml.cs`) — é o que permite
+  provar o cabeçalho sem clique.
+- **`--vsc-servers` aceita o 5º campo** e valida o proxy (nome/IP com porta opcional): `ok` para as
+  seis formas testadas (com todos os campos, sem teto com campo vazio, sem DDDs, sem proxy, endereço
+  só) e erro claro para proxy com espaço, porta fora de 1–65535 e linha com 6 campos.
+
+### Corrigido
+
+- **`--vsc-servers` perdia os DDDs quando havia 5º campo.** O parser só lia o 4º campo quando a linha
+  tinha exatamente 4 partes; com o proxy, os DDDs sumiam em silêncio. Achado pelo próprio teste do
+  campo novo (`SP|…|10|11,44|sip1…` voltava `SP|…|10||sip1…`) e corrigido antes de publicar.
+- **TCP aberto não é prova de vida.** A primeira versão da sonda tratava `connect()` bem-sucedido como
+  "transporte vivo" (amarelo). Medido: nesta rede o proxy corporativo completa o handshake até para
+  `192.0.2.1:5060` (faixa de documentação, RFC 5737), então tudo virava amarelo. A vida passou a ser
+  provada por **resposta SIP (UDP ou TCP)** ou **ICMP**; `connect()` saiu do critério e o motivo está
+  registrado no código e no doc.
+- **O proxy ficava invisível na tela de configuração.** O bloco "Servidores do VSC" descrevia só
+  `RÓTULO|endereço|teto|DDDs` e o campo vazio sugeria `VSC 1|192.0.2.10|30` — quem já tinha a frota
+  cadastrada não tinha como saber que existia um 5º campo, e a impressão era de que nada mudou (foi
+  exatamente o relato do dono ao abrir a versão instalada). A dica passou a listar o `|proxy`, o
+  exemplo do campo vazio mostra `VSC 1|192.0.2.10|30|11,21|sip1.exemplo.com` e a dica explica que é
+  o SBC da região testado a cada Consultar. Verificado em modo de teste (`--page vsc-log`): a página
+  monta sem exceção (nada de XAML no `hub.log`) e o conteúdo da caixa vem de `LocalConfig.GetList`,
+  a mesma fonte cujo resultado o `--vsc-scan` imprime com o 5º campo (`SP|…|proxy sip1…`).
+
+## 2.5.1 — 04/12/2026
+
+**Resumo.** Fecha o ciclo do 2.5: (1) **atualização que chega ao fim sozinha** — o download a 100%
+instala e reinicia, e cada etapa vai para o log; (2) **beta com seleção de canal**, que a 2.5.0-beta
+perdeu por sair de um build antigo; (3) **servidores do VSC por linha**, sem exigir rótulo; (4)
+**ferramenta com configuração incompleta não abre** — nega, leva à área que falta e destaca.
+
+### Adicionados
+
+- **CFG-007 — configuração incompleta não abre a ferramenta.** O manifesto declara `requiredConfig`
+  (`key` do `config.local.json` + `section` da página) e o HUB, em qualquer ponto de entrada (card do
+  Início, busca rápida, atalho, menu da bandeja, botão "Abrir painel"), nega a abertura, avisa o que
+  falta, redireciona para a página da ferramenta e destaca a área (borda de alerta, 3 piscadas,
+  rolando até ela). O bloqueio fica no `hub.log` com ferramenta + chave + origem.
+  Declarado em `vsc-log` (key `vsc-log.vscs`, área "Servidores do VSC") e em `mkt-serial` (key
+  `mkt-serial.host`, área "Servidor do inventário (IP ou host)").
+  **Convenção de ID:** o `consulta-sn` citado no pedido é o `mkt-serial` (nome na UI: "Consulta SN") —
+  não existe ferramenta com id `consulta-sn`.
+  Verificado com `--tool-hotkey vsc-log` e `--tool-hotkey mkt-serial` em modo de teste: toast
+  "Configuração incompleta", página da ferramenta aberta e captura por HWND mostrando o bloco/campo com
+  a borda destacada; com a frota preenchida o painel abre normalmente (sem falso positivo).
+- **Preferência "Instalar e reiniciar ao terminar o download"** (Configurações → Atualizações,
+  `settings.json` → `AutoInstallUpdate`, ligada por padrão). Desligar devolve o passo manual.
+- **`--vsc-servers "<texto>"`** — valida o texto do editor de servidores sem abrir a interface
+  (aceita o texto por argumento ou STDIN) e imprime os itens normalizados e **todas** as linhas com
+  problema. Mesmo parser do botão "Salvar servidores".
+- **`--update-flow`** — roda o fluxo de atualização inteiro sem interface e imprime a sequência de
+  estágios. Rodando da pasta de build a instalação é recusada de propósito, o que permite provar o
+  caminho automático sem trocar a pasta do programa.
+- **Gate de publicação do canal de atualização** (UPD-007): `build/publish.ps1` roda
+  `--update-channels` no exe publicado e aborta se o binário não responder pela cadeia de canais.
+
+### Corrigido
+
+- **UPD-006 — "Instalar e reiniciar" não executava (o app ficava em 100%).** O fluxo parava em
+  `Ready` e esperava o clique. Agora o fim do download dispara a instalação sozinho; existe a etapa
+  `Verifying` (SHA-256 + extração) no lugar do "Baixando 100%"; **cada transição** de estado é
+  registrada no log (`update: Ready → Installing — …`), com a etapa de download em curso (`baixando`,
+  `conferindo`, `extraindo`); falha em qualquer ponto vira `Failed` com mensagem na tela, versão e canal
+  preservados e o botão em "Tentar novamente".
+  Verificado com `--update-flow` e canal local de teste (manifesto + zip em pasta): estágios
+  `checking → downloading → verifying → ready → installing → failed`, com o log registrando cada um e a
+  falha exibindo "Atualização automática não se aplica rodando de pasta de build" — o disparo
+  automático aconteceu sem nenhum clique.
+- **UPD-007 — canal beta sem seleção de canal (regressão de UPD-004).** Causa raiz provada: o pacote
+  `2.5.0-beta.2` foi gerado de um build **anterior ao merge do 2.4.2** — o `AnalistaHub.dll` publicado
+  (`2.5.0+1d9d2fe`) não contém `updater.channel`, `--update-channels` nem os textos "Branch de
+  atualização"/"Canal em uso", que estão no código atual. Não era código faltando: era artefato velho.
+  Provado por varredura de strings no DLL de `dist/AnalistaHub` e de `dist/staging-2.5.0`, e por
+  captura por HWND da tela atual (Configurações → Atualizações com "Branch de atualização" em `main`).
+  Correção de processo: gate no `publish.ps1` (acima) para a publicação falhar em vez de publicar um
+  binário sem o canal.
+- **VSC-001 — múltiplos servidores davam erro.** O editor exigia `RÓTULO|endereço` e recusava a linha
+  com só o endereço, embora a leitura da frota (`VscLog.Fleet`) sempre tenha aceitado endereço sem
+  rótulo — por isso o relato "aceita apenas 1 servidor, a quebra de linha não é respeitada". Agora
+  `endereço[:porta]` também vale (o próprio endereço vira o rótulo), e a validação devolve **todas** as
+  linhas com problema de uma vez. Verificado por `--vsc-servers` com: duas linhas sem rótulo (2
+  servidores, antes era erro), rótulo+teto+DDDs, duas linhas inválidas (2 mensagens, `ok: false`) e
+  texto vazio (0 servidores).
+- **VSC-002 — cabeçalho da janela do VSC.** Saíram o ícone e o nome do cabeçalho; ficam a frase do que
+  o painel faz e, à direita, estado e arquivo. O título do Windows (barra de tarefas/Alt+Tab) continua
+  "Analista Hub — VSC Log Monitor" — é como o usuário acha a janela; decisão registrada em
+  `docs/FERRAMENTA-VSC-LOG.md`. Verificado por captura de HWND com `--vsc-panel`.
+
+### Removidos
+
+- **UPD-008 — texto "fixo — feche quando quiser" do aviso de atualização.** A legenda do rodapé sai de
+  cena no cartão de atualização (não fica linha vazia); o cartão de resultado mantém a legenda e o
+  "Manter aberto". Verificado por captura do aviso de exemplo (`--preview-update-toast`).
+- **Rodapé cortado no aviso flutuante.** `ResizeToContent` media antes de o layout assentar e a janela
+  saía ~20 px menor que o conteúdo (o botão "Baixar" ficava fora). Agora mede com `UpdateLayout()`
+  antes; verificado na mesma captura, com o rodapé inteiro visível.
+
+### Nota de canal
+
+Versão de teste: publicada como pré-release no canal `beta`. O canal `main` continua na 2.4.2.
+
+## 2.5.0 — 04/12/2026
+
+**Resumo.** Duas frentes: (1) **VSC Log Monitor**, ferramenta com painel próprio que acompanha o log
+SIP dos VSCs em vez de consultar sob demanda; (2) **quatro correções de segurança e robustez** no
+caminho da credencial, na montagem do comando das ferramentas e no canal de atualização.
+
+### Adicionados
+
+- **VSC Log Monitor** — janela própria com o log dos VSCs configurados, filtros e atualização contínua;
+  entra no menu, no catálogo, na busca rápida e no `--check-tools` como qualquer ferramenta.
+  Receita e limites em `docs/FERRAMENTA-VSC-LOG.md`. Verificado com `--vsc-scan` e captura por HWND
+  (janela renderiza, não fica branca), com e sem VSC configurado.
+- **`--vsc-scan`** — diagnóstico do monitor pela linha de comando (lê e resume o log, sem abrir a janela).
+
+### Corrigido
+
+- **Aspas tipográficas no comando do PowerShell (segurança)** — `PsQuote` só dobrava a aspa simples
+  ASCII; o tokenizador do PowerShell também trata ‘ ’ ‚ ‛ (U+2018–U+201B) como delimitador de literal.
+  Um valor vindo de cadastro com essas aspas saía do literal. As quatro passaram a ser dobradas.
+  Verificado com valores contendo as quatro variantes e com o gate `--check-tools`.
+- **Canal de atualização só em HTTPS** — manifesto e pacote recusam `http://` fora de loopback (com
+  HTTP puro quem está no caminho troca pacote e `sha256` juntos). HTTP ficou só para o servidor local
+  dos testes. Verificado por `--check-update` com `http://` remoto (recusa) e loopback (aceita).
+- **Gravação de credencial atômica** — o arquivo de credenciais era escrito direto; truncado (antivírus,
+  disco cheio, queda) o app subia sem credencial e o próximo save apagaria todas. Agora escreve `.tmp`
+  e troca de uma vez, como o `settings.json`.
+- **Log com uma escrita por vez e rotação em 5 MB** — dois `AppendAllText` simultâneos davam IOException
+  e a linha se perdia no catch; e o `hub.log` crescia sem limite. Agora há um gate e uma geração `.1`.
+- **`%` no script de troca de pasta** — caminho com `%` era expandido pelo cmd na leitura da linha
+  (`C:\Users\a%PATH%b`) e o rollback podia apontar para outra pasta; os valores vão escapados (`%%`).
+- **Gate do pacote e ferramenta `panel`** — `build/check-package.ps1` reprovava qualquer pacote que
+  trouxesse o VSC Log, porque o manifesto dele não declara `script` (a janela é código do app). O gate
+  passou a aceitar `kind: panel`, como a regra R2 já previa para o `--check-tools`. Verificado com o zip
+  real da 2.5.0 (exit 0, `vsc-log` listado como painel) e com um zip sabotado sem `mkt_serial.ps1`
+  (exit 1). Foi o que reprovou o primeiro build de `v2.5.0-beta.1`.
+
+### Nota de canal
+
+Esta é a versão de teste: publicada como pré-release no canal `beta`. O canal `main` continua na 2.4.2.
+
 
 ## 2.4.4 — 15/12/2026
 
@@ -284,124 +498,6 @@ solto para o antivírus quarentenar.
 - `docs/troubleshooting.md` §1.1 — `--diagnostico`: onde dispara, o que coleta e o que não coleta.
 - `docs/REGRAS-DE-FERRAMENTA.md` R5 — a bolinha agora é clicável e ganhou os estados de tabela NM e
   credencial vencida.
-
-## 2.5.1 — 04/12/2026
-
-**Resumo.** Fecha o ciclo do 2.5: (1) **atualização que chega ao fim sozinha** — o download a 100%
-instala e reinicia, e cada etapa vai para o log; (2) **beta com seleção de canal**, que a 2.5.0-beta
-perdeu por sair de um build antigo; (3) **servidores do VSC por linha**, sem exigir rótulo; (4)
-**ferramenta com configuração incompleta não abre** — nega, leva à área que falta e destaca.
-
-### Adicionados
-
-- **CFG-007 — configuração incompleta não abre a ferramenta.** O manifesto declara `requiredConfig`
-  (`key` do `config.local.json` + `section` da página) e o HUB, em qualquer ponto de entrada (card do
-  Início, busca rápida, atalho, menu da bandeja, botão "Abrir painel"), nega a abertura, avisa o que
-  falta, redireciona para a página da ferramenta e destaca a área (borda de alerta, 3 piscadas,
-  rolando até ela). O bloqueio fica no `hub.log` com ferramenta + chave + origem.
-  Declarado em `vsc-log` (key `vsc-log.vscs`, área "Servidores do VSC") e em `mkt-serial` (key
-  `mkt-serial.host`, área "Servidor do inventário (IP ou host)").
-  **Convenção de ID:** o `consulta-sn` citado no pedido é o `mkt-serial` (nome na UI: "Consulta SN") —
-  não existe ferramenta com id `consulta-sn`.
-  Verificado com `--tool-hotkey vsc-log` e `--tool-hotkey mkt-serial` em modo de teste: toast
-  "Configuração incompleta", página da ferramenta aberta e captura por HWND mostrando o bloco/campo com
-  a borda destacada; com a frota preenchida o painel abre normalmente (sem falso positivo).
-- **Preferência "Instalar e reiniciar ao terminar o download"** (Configurações → Atualizações,
-  `settings.json` → `AutoInstallUpdate`, ligada por padrão). Desligar devolve o passo manual.
-- **`--vsc-servers "<texto>"`** — valida o texto do editor de servidores sem abrir a interface
-  (aceita o texto por argumento ou STDIN) e imprime os itens normalizados e **todas** as linhas com
-  problema. Mesmo parser do botão "Salvar servidores".
-- **`--update-flow`** — roda o fluxo de atualização inteiro sem interface e imprime a sequência de
-  estágios. Rodando da pasta de build a instalação é recusada de propósito, o que permite provar o
-  caminho automático sem trocar a pasta do programa.
-- **Gate de publicação do canal de atualização** (UPD-007): `build/publish.ps1` roda
-  `--update-channels` no exe publicado e aborta se o binário não responder pela cadeia de canais.
-
-### Corrigido
-
-- **UPD-006 — "Instalar e reiniciar" não executava (o app ficava em 100%).** O fluxo parava em
-  `Ready` e esperava o clique. Agora o fim do download dispara a instalação sozinho; existe a etapa
-  `Verifying` (SHA-256 + extração) no lugar do "Baixando 100%"; **cada transição** de estado é
-  registrada no log (`update: Ready → Installing — …`), com a etapa de download em curso (`baixando`,
-  `conferindo`, `extraindo`); falha em qualquer ponto vira `Failed` com mensagem na tela, versão e canal
-  preservados e o botão em "Tentar novamente".
-  Verificado com `--update-flow` e canal local de teste (manifesto + zip em pasta): estágios
-  `checking → downloading → verifying → ready → installing → failed`, com o log registrando cada um e a
-  falha exibindo "Atualização automática não se aplica rodando de pasta de build" — o disparo
-  automático aconteceu sem nenhum clique.
-- **UPD-007 — canal beta sem seleção de canal (regressão de UPD-004).** Causa raiz provada: o pacote
-  `2.5.0-beta.2` foi gerado de um build **anterior ao merge do 2.4.2** — o `AnalistaHub.dll` publicado
-  (`2.5.0+1d9d2fe`) não contém `updater.channel`, `--update-channels` nem os textos "Branch de
-  atualização"/"Canal em uso", que estão no código atual. Não era código faltando: era artefato velho.
-  Provado por varredura de strings no DLL de `dist/AnalistaHub` e de `dist/staging-2.5.0`, e por
-  captura por HWND da tela atual (Configurações → Atualizações com "Branch de atualização" em `main`).
-  Correção de processo: gate no `publish.ps1` (acima) para a publicação falhar em vez de publicar um
-  binário sem o canal.
-- **VSC-001 — múltiplos servidores davam erro.** O editor exigia `RÓTULO|endereço` e recusava a linha
-  com só o endereço, embora a leitura da frota (`VscLog.Fleet`) sempre tenha aceitado endereço sem
-  rótulo — por isso o relato "aceita apenas 1 servidor, a quebra de linha não é respeitada". Agora
-  `endereço[:porta]` também vale (o próprio endereço vira o rótulo), e a validação devolve **todas** as
-  linhas com problema de uma vez. Verificado por `--vsc-servers` com: duas linhas sem rótulo (2
-  servidores, antes era erro), rótulo+teto+DDDs, duas linhas inválidas (2 mensagens, `ok: false`) e
-  texto vazio (0 servidores).
-- **VSC-002 — cabeçalho da janela do VSC.** Saíram o ícone e o nome do cabeçalho; ficam a frase do que
-  o painel faz e, à direita, estado e arquivo. O título do Windows (barra de tarefas/Alt+Tab) continua
-  "Analista Hub — VSC Log Monitor" — é como o usuário acha a janela; decisão registrada em
-  `docs/FERRAMENTA-VSC-LOG.md`. Verificado por captura de HWND com `--vsc-panel`.
-
-### Removidos
-
-- **UPD-008 — texto "fixo — feche quando quiser" do aviso de atualização.** A legenda do rodapé sai de
-  cena no cartão de atualização (não fica linha vazia); o cartão de resultado mantém a legenda e o
-  "Manter aberto". Verificado por captura do aviso de exemplo (`--preview-update-toast`).
-- **Rodapé cortado no aviso flutuante.** `ResizeToContent` media antes de o layout assentar e a janela
-  saía ~20 px menor que o conteúdo (o botão "Baixar" ficava fora). Agora mede com `UpdateLayout()`
-  antes; verificado na mesma captura, com o rodapé inteiro visível.
-
-### Nota de canal
-
-Versão de teste: publicada como pré-release no canal `beta`. O canal `main` continua na 2.4.2.
-
-## 2.5.0 — 04/12/2026
-
-**Resumo.** Duas frentes: (1) **VSC Log Monitor**, ferramenta com painel próprio que acompanha o log
-SIP dos VSCs em vez de consultar sob demanda; (2) **quatro correções de segurança e robustez** no
-caminho da credencial, na montagem do comando das ferramentas e no canal de atualização.
-
-### Adicionados
-
-- **VSC Log Monitor** — janela própria com o log dos VSCs configurados, filtros e atualização contínua;
-  entra no menu, no catálogo, na busca rápida e no `--check-tools` como qualquer ferramenta.
-  Receita e limites em `docs/FERRAMENTA-VSC-LOG.md`. Verificado com `--vsc-scan` e captura por HWND
-  (janela renderiza, não fica branca), com e sem VSC configurado.
-- **`--vsc-scan`** — diagnóstico do monitor pela linha de comando (lê e resume o log, sem abrir a janela).
-
-### Corrigido
-
-- **Aspas tipográficas no comando do PowerShell (segurança)** — `PsQuote` só dobrava a aspa simples
-  ASCII; o tokenizador do PowerShell também trata ‘ ’ ‚ ‛ (U+2018–U+201B) como delimitador de literal.
-  Um valor vindo de cadastro com essas aspas saía do literal. As quatro passaram a ser dobradas.
-  Verificado com valores contendo as quatro variantes e com o gate `--check-tools`.
-- **Canal de atualização só em HTTPS** — manifesto e pacote recusam `http://` fora de loopback (com
-  HTTP puro quem está no caminho troca pacote e `sha256` juntos). HTTP ficou só para o servidor local
-  dos testes. Verificado por `--check-update` com `http://` remoto (recusa) e loopback (aceita).
-- **Gravação de credencial atômica** — o arquivo de credenciais era escrito direto; truncado (antivírus,
-  disco cheio, queda) o app subia sem credencial e o próximo save apagaria todas. Agora escreve `.tmp`
-  e troca de uma vez, como o `settings.json`.
-- **Log com uma escrita por vez e rotação em 5 MB** — dois `AppendAllText` simultâneos davam IOException
-  e a linha se perdia no catch; e o `hub.log` crescia sem limite. Agora há um gate e uma geração `.1`.
-- **`%` no script de troca de pasta** — caminho com `%` era expandido pelo cmd na leitura da linha
-  (`C:\Users\a%PATH%b`) e o rollback podia apontar para outra pasta; os valores vão escapados (`%%`).
-- **Gate do pacote e ferramenta `panel`** — `build/check-package.ps1` reprovava qualquer pacote que
-  trouxesse o VSC Log, porque o manifesto dele não declara `script` (a janela é código do app). O gate
-  passou a aceitar `kind: panel`, como a regra R2 já previa para o `--check-tools`. Verificado com o zip
-  real da 2.5.0 (exit 0, `vsc-log` listado como painel) e com um zip sabotado sem `mkt_serial.ps1`
-  (exit 1). Foi o que reprovou o primeiro build de `v2.5.0-beta.1`.
-
-### Nota de canal
-
-Esta é a versão de teste: publicada como pré-release no canal `beta`. O canal `main` continua na 2.4.2.
-
 
 ## 2.4.2 — 04/12/2026
 
