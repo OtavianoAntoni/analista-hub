@@ -15,8 +15,9 @@ Baixe o instalador da última versão em **[Releases](https://github.com/Otavian
 - **Consulta SSE:** Lista Anatel com todas as siglas de cidades Brasileiras 
 
 ## As janelas
-<img width="643" height="266" alt="Palette-busca" src="https://github.com/user-attachments/assets/3920ee1f-72b3-4152-a1c8-7887e4229089" />
+
 ### Busca rápida
+<img width="643" height="266" alt="Palette-busca" src="https://github.com/user-attachments/assets/3920ee1f-72b3-4152-a1c8-7887e4229089" />
 
 Um campo flutuante que abre com `Ctrl+Alt+Space` ou seu atalho customizado por cima de qualquer janela. Digite o nome (ou parte do nome) da ferramenta, use `↑` `↓` para escolher e `Enter` para abrir — `Esc` fecha. 
 Cada linha mostra o ícone, o nome, a descrição curta e uma bolinha de estado que avisa quando algo está faltando naquela ferramenta.
