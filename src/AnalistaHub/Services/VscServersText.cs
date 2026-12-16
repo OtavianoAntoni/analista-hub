@@ -7,7 +7,10 @@ namespace AnalistaHub.Services;
 ///
 /// Duas formas por linha:
 ///   <c>endereço[:porta]</c>                              — o rótulo vira o próprio endereço;
-///   <c>RÓTULO|endereço[:porta]|teto_em_min|DDDs</c>       — teto e DDDs são opcionais.
+///   <c>RÓTULO|endereço[:porta]|teto_em_min|DDDs|proxy</c> — teto, DDDs e proxy são opcionais.
+///
+/// O <c>proxy</c> (VSC-006) é o SBC SIP da região daquele aparelho, <c>host[:porta]</c> com porta 5060
+/// por omissão: é ele que a sonda de vida consulta quando o analista pede uma consulta.
 ///
 /// Por que aceitar a linha sem rótulo: a leitura da frota (<see cref="VscLog.Fleet"/>) SEMPRE aceitou
 /// endereço sem rótulo, mas o editor exigia <c>RÓTULO|endereço</c>. Quem colava dois endereços, um por
@@ -33,10 +36,10 @@ public static class VscServersText
             if (linha.Length == 0) continue;
 
             var partes = linha.Split('|', StringSplitOptions.TrimEntries);
-            if (partes.Length > 4)
+            if (partes.Length > 5)
             {
-                problemas.Add($"Linha {i + 1}: use endereço[:porta] ou RÓTULO|endereço[:porta]|teto_em_min|DDDs " +
-                              "(no máximo 4 campos).");
+                problemas.Add($"Linha {i + 1}: use endereço[:porta] ou RÓTULO|endereço[:porta]|teto_em_min|DDDs|proxy " +
+                              "(no máximo 5 campos).");
                 continue;
             }
 
@@ -87,7 +90,7 @@ public static class VscServersText
             }
 
             var ddds = "";
-            if (partes.Length == 4 && partes[3].Length > 0)
+            if (partes.Length >= 4 && partes[3].Length > 0)
             {
                 var lista = partes[3].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 if (lista.Length == 0)
@@ -105,9 +108,38 @@ public static class VscServersText
                 ddds = string.Join(",", lista);
             }
 
-            var item = $"{rotulo}|{endereco}" +
-                       (teto > 0 ? "|" + teto : "") +
-                       (ddds.Length > 0 ? "|" + ddds : "");
+            // 5º campo (VSC-006): proxy/SBC SIP da região, host[:porta] — porta SIP 5060 por omissão.
+            // É opcional; sem ele a linha continua válida e o painel apenas não sonda proxy.
+            var proxy = "";
+            if (partes.Length == 5 && partes[4].Length > 0)
+            {
+                if (!PareceEndereco(partes[4]))
+                {
+                    problemas.Add($"Linha {i + 1}: proxy «{partes[4]}» não parece endereço (host ou IP, " +
+                                  "porta SIP opcional).");
+                    continue;
+                }
+
+                var problemaPortaProxy = ValidarPorta(partes[4]);
+                if (problemaPortaProxy is not null)
+                {
+                    problemas.Add($"Linha {i + 1}: proxy — {problemaPortaProxy}");
+                    continue;
+                }
+
+                proxy = partes[4];
+            }
+
+            // Campos opcionais à direita são omitidos; os do meio viram vazio (RÓTULO|end||11,44|host).
+            var opcionais = new List<string>
+            {
+                teto > 0 ? teto.ToString() : "",
+                ddds,
+                proxy
+            };
+            while (opcionais.Count > 0 && opcionais[^1].Length == 0) opcionais.RemoveAt(opcionais.Count - 1);
+
+            var item = string.Join("|", new[] { rotulo, endereco }.Concat(opcionais));
 
             if (!itens.Contains(item, StringComparer.OrdinalIgnoreCase)) itens.Add(item);
         }

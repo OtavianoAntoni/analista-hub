@@ -400,6 +400,29 @@ public partial class App : Application
                 if (alvo is not null) Views.ToolPanels.Open(alvo, activate: false);
             });
 
+        // VSC-006 / doc §7: `--vsc <numero> [--minutes N]` abre o painel JÁ CONSULTANDO (é o que
+        // permite provar o cabeçalho com o estado do proxy sem clique), `--vsc-live [--rewind N]` abre
+        // escutando. Os dois estavam documentados em docs/FERRAMENTA-VSC-LOG.md e não estavam ligados.
+        var vscIdx = Array.IndexOf(cliArgs, "--vsc");
+        var vscLive = cliArgs.Contains("--vsc-live");
+        if (vscIdx >= 0 || vscLive)
+        {
+            var numeroVsc = vscIdx >= 0 && vscIdx + 1 < cliArgs.Length ? cliArgs[vscIdx + 1] : null;
+            var minutosVsc = 0;
+            var minIdx = Array.IndexOf(cliArgs, "--minutes");
+            if (minIdx >= 0 && minIdx + 1 < cliArgs.Length) int.TryParse(cliArgs[minIdx + 1], out minutosVsc);
+            var rewindVsc = 0;
+            var rewIdx = Array.IndexOf(cliArgs, "--rewind");
+            if (rewIdx >= 0 && rewIdx + 1 < cliArgs.Length) int.TryParse(cliArgs[rewIdx + 1], out rewindVsc);
+
+            After(900, () => Views.VscLogController.Open(
+                number: string.IsNullOrWhiteSpace(numeroVsc) ? null : numeroVsc,
+                query: !vscLive && !string.IsNullOrWhiteSpace(numeroVsc),
+                activate: false,
+                minutes: minutosVsc,
+                live: vscLive,
+                liveRewind: rewindVsc));
+        }
         // UPD-001: prova a instalação de ponta a ponta (baixar → conferir → instalar → reiniciar) sem
         // clique no botão. Usa o MESMO UpdateFlow da tela e do aviso.
         if (cliArgs.Contains("--update-install"))

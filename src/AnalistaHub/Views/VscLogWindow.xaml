@@ -37,6 +37,12 @@
                 <TextBlock x:Name="FileText" FontSize="10" TextAlignment="Right"
                            HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
                            MaxWidth="560" Foreground="{ThemeResource HubDimText}" />
+                <!-- VSC-006: estado do proxy SIP da região, sondado a cada Consultar (OPTIONS read-only).
+                     Nasce vazio de propósito: só existe resposta depois de uma consulta. -->
+                <TextBlock x:Name="ProxyText" FontSize="10" TextAlignment="Right"
+                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                           MaxWidth="560" Visibility="Collapsed"
+                           Foreground="{ThemeResource HubDimText}" />
             </StackPanel>
         </Grid>
 

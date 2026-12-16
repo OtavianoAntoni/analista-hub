@@ -3,6 +3,25 @@
 > Resumo para quem usa o app. Uma seção por versão, no máximo ~10 itens, agrupados por tema.
 > Sem ID interno, sem nome de arquivo, sem detalhe técnico — o texto detalhado fica no `PATCHLOG.md`.
 
+## 2.5.2 — 09/12/2026
+
+**Novidades**
+
+- **O painel do VSC Log agora diz se o proxy da região está de pé.** Ao consultar um número, o app
+  testa o proxy daquela região e mostra no cabeçalho: verde para "respondeu", amarelo para "o caminho
+  existe mas o proxy não respondeu ao teste", vermelho para "não há caminho" — e cinza quando o proxy
+  ainda não foi informado.
+- **O proxy entra na evidência do chamado.** O texto copiado passa a trazer a linha do teste, com o
+  endereço e o tempo de resposta: é o que sustenta "o tronco estava no ar" na conversa com o NOC.
+- **Um teste do proxy fora do painel**, para quando se quer só a resposta: `--sip-probe`.
+
+**Correções**
+
+- A lista de servidores do VSC não perde mais os DDDs das regiões quando o proxy é informado na mesma
+  linha.
+- Abrir o painel já consultando e abrir já escutando voltaram a funcionar pela linha de comando, como o
+  guia descreve.
+
 ## 2.5.1 — 04/12/2026
 
 **Novidades**

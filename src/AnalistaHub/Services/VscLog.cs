@@ -57,9 +57,16 @@ public static partial class VscLog
     // ------------------------------------------------------------------ transporte
 
     /// <summary>Um VSC da frota. <paramref name="Label"/> é o que aparece nos chips (rótulo escolhido por quem configura).</summary>
-    public sealed record Host(string Label, string Address, int Port = 80, int MaxMinutes = 0, string Ddds = "")
+    public sealed record Host(string Label, string Address, int Port = 80, int MaxMinutes = 0, string Ddds = "",
+        string Proxy = "")
     {
         public string BaseUrl => $"http://{Address}:{Port}/voipadmin";
+
+        /// <summary>
+        /// Proxy/SBC SIP da região deste aparelho, como foi configurado (<c>host[:porta]</c>, porta
+        /// 5060 por omissão). Vazio = a frota não declara proxy e o painel não sonda nada (VSC-006).
+        /// </summary>
+        public bool HasProxy => !string.IsNullOrWhiteSpace(Proxy);
 
         /// <summary>
         /// Teto de janela deste aparelho, em minutos (R8). Não é limitação técnica: é **custo** — o VSC
@@ -97,7 +104,7 @@ public static partial class VscLog
             var item = raw.Trim();
             if (item.Length == 0) continue;
 
-            // RÓTULO|endereço[:porta]|teto_em_minutos|DDDs — teto e DDDs são opcionais
+            // RÓTULO|endereço[:porta]|teto_em_minutos|DDDs|proxy_SIP — só o endereço é obrigatório
             var partes = item.Split('|', StringSplitOptions.TrimEntries);
             var temRotulo = partes.Length >= 2;
             var label = temRotulo ? partes[0] : "";
@@ -105,6 +112,7 @@ public static partial class VscLog
             var teto = 0;
             if (partes.Length >= 3) int.TryParse(partes[2], out teto);
             var ddds = partes.Length >= 4 ? partes[3] : "";
+            var proxy = partes.Length >= 5 ? partes[4] : "";
 
             var port = 80;
             var colon = addr.LastIndexOf(':');
@@ -115,7 +123,8 @@ public static partial class VscLog
             }
 
             if (addr.Length == 0) continue;
-            list.Add(new Host(label.Length > 0 ? label : addr, addr, port, Math.Clamp(teto, 0, 24 * 60), ddds));
+            list.Add(new Host(label.Length > 0 ? label : addr, addr, port, Math.Clamp(teto, 0, 24 * 60), ddds,
+                proxy));
         }
 
         if (list.Count == 0)
@@ -598,14 +607,17 @@ public static partial class VscLog
     }
 
     /// <summary>
-    /// Recorte pronto para o ticket: cabeçalho, rotas na ordem, mídia, CDR e veredito.
+    /// Recorte pronto para o ticket: cabeçalho, estado do proxy, rotas na ordem, mídia, CDR e veredito.
     /// Vive aqui (e não na janela) porque o --vsc-scan imprime o mesmo texto — uma redação só.
+    /// <paramref name="proxyLine"/> (VSC-006) entra logo abaixo do cabeçalho: é o estado do tronco no
+    /// momento da consulta e é o que sustenta "não era o SBC" na conversa com o NOC.
     /// </summary>
-    public static string Evidence(Session session)
+    public static string Evidence(Session session, string? proxyLine = null)
     {
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"VSC {session.Vsc} · sessão {session.Id}");
         sb.AppendLine($"início {session.Start} · {session.Records.Count} linhas de log");
+        if (!string.IsNullOrWhiteSpace(proxyLine)) sb.AppendLine(proxyLine);
 
         var fromTo = session.FromTo();
         if (fromTo is not null)

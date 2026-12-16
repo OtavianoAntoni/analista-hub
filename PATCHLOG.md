@@ -3,6 +3,81 @@
 > Formato: o resumo conta o que mudou para quem usa; o detalhamento fica separado por
 > **Adicionados**, **Corrigido** e **Removidos**. Cada item diz como foi verificado.
 
+## 2.5.2 — 09/12/2026
+
+**Resumo.** O painel do VSC Log passa a responder também "o proxy da região está de pé?": a cada
+**Consultar**, ele manda o mesmo `OPTIONS` do `sip-probe` para o proxy declarado na linha do aparelho
+e mostra `Proxy: OK (SP, 134 ms)` no cabeçalho, com a linha correspondente no recorte copiado. O
+estado tem três níveis medidos (SIP respondeu · só ICMP · sem caminho), porque nesta rede o pool
+público responde ping e aceita TCP mas descarta `OPTIONS`. Fecha também um gap de documentação: os
+flags `--vsc`, `--vsc-live` e `--rewind` estavam escritos no doc e não estavam ligados no app.
+
+### Adicionados
+
+- **VSC-006 — prova de vida do proxy SIP no painel do VSC Log.** O 5º campo da linha da frota
+  (`RÓTULO|endereço|teto|DDDs|proxy`) declara o SBC SIP daquela região (`host[:porta]`, 5060 quando
+  omitida). A cada **Consultar**, a sonda sai em paralelo com a leitura do log (teto de 1,5 s, não
+  atrasa a lista) e o cabeçalho mostra o veredito com cor:
+  `Proxy: OK (SP, 134 ms)` verde · `Proxy: sem resposta SIP (RJ — ICMP responde)` amarelo ·
+  `Proxy: sem caminho (RJ — sem SIP e sem ICMP (DNS ok))` vermelho · `Proxy: não configurado (SP)`
+  cinza. A escuta **não** sonda (não bate no SBC a cada ciclo) e sem proxy configurado nada é sondado.
+  Verificado em modo de teste: captura por HWND do cabeçalho (`proxy-ok-no-cabecalho.png` mostra
+  `Proxy: OK (RJ, 185 ms)` em verde — a captura exige esperar o painel pintar, senão vem frame
+  intermediário em branco) e texto/cor de todas as variações registrados no `hub.log`:
+  `«Proxy: OK (RJ, 167 ms)» cor=#FF6CD68A`,
+  `«Proxy: sem resposta SIP (RJ — ICMP responde)» cor=#FFE8B84B`,
+  `«Proxy: sem caminho (SP — sem SIP e sem ICMP (rota em loop — TTL expirado no caminho))» cor=#FFE87A7A`,
+  `«Proxy: não configurado (RJ)» cor=#FF8A8A8A`.
+- **Linha do proxy na evidência copiada.** O recorte do ticket ganhou, logo abaixo do cabeçalho,
+  `Proxy SP (sip1.exemplo.com): SIP/2.0 200 Ok · 134 ms · Server: VSC` — é o que sustenta "não era o
+  SBC" na conversa com o NOC. Verificado com um número real do log de SP: a evidência saiu com a linha
+  do proxy entre o `início` e a `origem`, e o próprio log confirma o alvo (`pedido
+  sip:…@<ip-do-proxy>:5060` = o IP para onde o nome do proxy resolve).
+- **`--sip-probe <host[:porta]> [--timeout ms]`** — a sonda sem painel, em JSON, com os mesmos códigos
+  de saída do script guiado (0 respondeu SIP · 1 silêncio com caminho · 2 DNS/entrada). Verificado:
+  `sip1.<região>.alloha.com` → `ok` / `SIP/2.0 200 Ok` / 142 ms; `alloha.com` → `alive` / `ICMP
+  responde`; `192.0.2.1` e `10.255.255.1` → `down`.
+- **Resolução por DNS público quando o DNS da estação não conhece o proxy.** Medido com o FQDN real de
+  RJ/MG/ES: o DNS corporativo devolve NXDOMAIN e o domínio resolve no `8.8.8.8` → `SIP/2.0 200 OK` em
+  294 ms. A sonda tenta o DNS do sistema, depois `8.8.8.8` e `1.1.1.1` (consulta A direta, sem
+  `nslookup`), e marca a evidência com `ip … (DNS público; o interno não conhece o nome)`. Verificado
+  com `--sip-probe`: `dns_publico: true` e `estado: ok` para o proxy de RJ/MG/ES; NE (IP) e SP (nome
+  interno) seguem resolvendo pelo DNS do sistema.
+- **Motivo do ICMP traduzido.** O vermelho passa a dizer *qual* foi o status, em vez de um "sem
+  caminho" mudo: `rota em loop — TTL expirado no caminho`, `ICMP sem resposta`, `host inalcançável`,
+  `rede inalcançável`. Necessário porque **`ping.exe`
+  conta TTL-expirado como recebido** — medido: destino inalcançável com `6/6, 0% de perda` e tracert em
+  loop (`172.16.x.x` repetido); a API devolve `TtlExpired` e a linha do proxy passa a dizer "rota em
+  loop". Verificado com `--sip-probe` no SBC de SP: `estado=down`, `sem SIP e sem ICMP (rota em loop —
+  TTL expirado no caminho)`.
+- **`--vsc-scan` passou a trazer o proxy**: bloco `proxies` no topo do JSON e `proxy` por VSC
+  (endereço, estado, status, ms, detalhe), com a mesma linha de evidência nas sessões.
+- **Flags `--vsc <numero> [--minutes N]`, `--vsc-live [--rewind N]`** agora existem de fato no app
+  (estavam em `docs/FERRAMENTA-VSC-LOG.md` §7 e não estavam ligadas em `App.xaml.cs`) — é o que permite
+  provar o cabeçalho sem clique.
+- **`--vsc-servers` aceita o 5º campo** e valida o proxy (nome/IP com porta opcional): `ok` para as
+  seis formas testadas (com todos os campos, sem teto com campo vazio, sem DDDs, sem proxy, endereço
+  só) e erro claro para proxy com espaço, porta fora de 1–65535 e linha com 6 campos.
+
+### Corrigido
+
+- **`--vsc-servers` perdia os DDDs quando havia 5º campo.** O parser só lia o 4º campo quando a linha
+  tinha exatamente 4 partes; com o proxy, os DDDs sumiam em silêncio. Achado pelo próprio teste do
+  campo novo (`SP|…|10|11,44|sip1…` voltava `SP|…|10||sip1…`) e corrigido antes de publicar.
+- **TCP aberto não é prova de vida.** A primeira versão da sonda tratava `connect()` bem-sucedido como
+  "transporte vivo" (amarelo). Medido: nesta rede o proxy corporativo completa o handshake até para
+  `192.0.2.1:5060` (faixa de documentação, RFC 5737), então tudo virava amarelo. A vida passou a ser
+  provada por **resposta SIP (UDP ou TCP)** ou **ICMP**; `connect()` saiu do critério e o motivo está
+  registrado no código e no doc.
+- **O proxy ficava invisível na tela de configuração.** O bloco "Servidores do VSC" descrevia só
+  `RÓTULO|endereço|teto|DDDs` e o campo vazio sugeria `VSC 1|192.0.2.10|30` — quem já tinha a frota
+  cadastrada não tinha como saber que existia um 5º campo, e a impressão era de que nada mudou (foi
+  exatamente o relato do dono ao abrir a versão instalada). A dica passou a listar o `|proxy`, o
+  exemplo do campo vazio mostra `VSC 1|192.0.2.10|30|11,21|sip1.exemplo.com` e a dica explica que é
+  o SBC da região testado a cada Consultar. Verificado em modo de teste (`--page vsc-log`): a página
+  monta sem exceção (nada de XAML no `hub.log`) e o conteúdo da caixa vem de `LocalConfig.GetList`,
+  a mesma fonte cujo resultado o `--vsc-scan` imprime com o 5º campo (`SP|…|proxy sip1…`).
+
 ## 2.5.1 — 04/12/2026
 
 **Resumo.** Fecha o ciclo do 2.5: (1) **atualização que chega ao fim sozinha** — o download a 100%

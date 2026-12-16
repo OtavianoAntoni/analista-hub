@@ -30,7 +30,7 @@ public static class Cli
             or "--check-update" or "--download-update" or "--apply-update" or "--update-flow"
             or "--update-channels" or "--set-channel"
             or "--set-rede-path" or "--sign-tools" or "--validate-rede" or "--import-rede" or "--search-sse"
-            or "--vsc-scan" or "--vsc-servers";
+            or "--vsc-scan" or "--vsc-servers" or "--sip-probe";
 
     public static int Run(string[] args, ToolCatalog catalog)
     {
@@ -72,6 +72,7 @@ public static class Cli
                 output.AppendLine("  AnalistaHub.exe --set-channel <canal>   troca o canal (main/beta) gravando settings.json e config.local.json");
                 output.AppendLine("  AnalistaHub.exe --apply-update      aplica a atualização preparada e reabre o app");
                 output.AppendLine("  AnalistaHub.exe --vsc-servers \"<texto>\"  valida o texto dos servidores do VSC (uma linha por servidor)");
+                output.AppendLine("  AnalistaHub.exe --sip-probe <host[:porta]> [--timeout ms]  prova de vida do proxy SIP (OPTIONS, read-only)");
                 break;
 
             case "--hotkeys":
@@ -509,6 +510,39 @@ public static class Cli
                 return problemas.Count == 0 ? 0 : 1;
             }
 
+            case "--sip-probe":
+            {
+                // VSC-006: a sonda de proxy sem painel — o mesmo OPTIONS do script guiado
+                // (userscripts/sip-probe.py), agora na engine do HUB. Read-only: não registra número,
+                // não abre chamada. Códigos de saída iguais aos do script: 0 respondeu SIP,
+                // 1 silêncio (mas há caminho), 2 DNS/entrada.
+                var alvoProxy = args.ElementAtOrDefault(1) ?? "";
+                if (alvoProxy.Length == 0 || alvoProxy.StartsWith("--", StringComparison.Ordinal))
+                    return Fail(output, "informe o proxy: AnalistaHub.exe --sip-probe <host[:porta]> [--timeout ms]");
+
+                var limiteMs = Math.Clamp(IntArg(args, "--timeout", 2000), 200, 15000);
+                var sonda = SipProbe.CheckAsync("proxy", alvoProxy, limiteMs).GetAwaiter().GetResult();
+
+                output.AppendLine(Json(new
+                {
+                    ok = sonda.State == ProxyState.Ok,
+                    endereco = sonda.Address,
+                    ip = sonda.Ip,
+                    porta = sonda.Port,
+                    dns_publico = sonda.ViaPublicDns,
+                    estado = sonda.State.ToString().ToLowerInvariant(),
+                    status = sonda.StatusLine,
+                    codigo = sonda.StatusCode,
+                    servidor = sonda.Server,
+                    milissegundos = sonda.Ms,
+                    detalhe = sonda.Detail,
+                    linha = sonda.HeaderText,
+                    evidencia = sonda.Configured ? sonda.EvidenceLine : null
+                }, true));
+                Write(output.ToString());
+                return sonda.State == ProxyState.Ok ? 0 : sonda.Ip.Length == 0 ? 2 : 1;
+            }
+
             case "--vsc-scan":
             {
                 // VSC-001: diagnóstico sem interface — a MESMA engine que o painel usa. Serve para
@@ -547,9 +581,19 @@ public static class Cli
 
                 var started = System.Diagnostics.Stopwatch.StartNew();
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
+
+                // VSC-006: a sonda do proxy sai junto da leitura do log (UDP, 1,5 s de teto por
+                // aparelho) — mesmo comportamento do painel, para o JSON e a tela contarem a mesma história.
+                var proxyTask = Task.WhenAll(fleet.Select(h => SipProbe.CheckAsync(h.Label, h.Proxy, 1500)));
+
                 var scans = Task.WhenAll(fleet.Select(h => VscLog.ScanAsync(h, numero, origem, minutos, cts.Token)))
                                 .GetAwaiter().GetResult();
+                var proxyChecks = proxyTask.GetAwaiter().GetResult();
                 started.Stop();
+
+                string? ProxyLineOf(string vscLabel) =>
+                    proxyChecks.FirstOrDefault(p => p.Configured &&
+                        string.Equals(p.Label, vscLabel, StringComparison.OrdinalIgnoreCase))?.EvidenceLine;
 
                 var vscs = scans.Select(r => new
                 {
@@ -567,7 +611,20 @@ public static class Cli
                     teto_do_aparelho = r.Host.EffectiveCap,
                     janela_limitada = r.Capped,
                     linhas = r.Lines,
-                    sessoes = r.Sessions.Select(VscSessionJson).ToList()
+                    proxy = proxyChecks.FirstOrDefault(p =>
+                        string.Equals(p.Label, r.Host.Label, StringComparison.OrdinalIgnoreCase)) is { } pc
+                        ? new
+                        {
+                            endereco = pc.Address,
+                            configurado = pc.Configured,
+                            estado = pc.State.ToString().ToLowerInvariant(),
+                            status = pc.StatusLine,
+                            servidor = pc.Server,
+                            ms = pc.Ms,
+                            detalhe = pc.Detail
+                        }
+                        : null,
+                    sessoes = r.Sessions.Select(s => VscSessionJson(s, ProxyLineOf(r.Host.Label))).ToList()
                 }).ToList();
 
                 output.AppendLine(Json(new
@@ -578,7 +635,17 @@ public static class Cli
                     origem,
                     termos = VscLog.Terms(numero, origem),
                     minutos,
-                    frota = fleet.Select(h => $"{h.Label}|{h.Address}:{h.Port}"),
+                    frota = fleet.Select(h => $"{h.Label}|{h.Address}:{h.Port}" +
+                                              (h.HasProxy ? "|proxy " + h.Proxy : "")),
+                    proxies = proxyChecks.Select(p => new
+                    {
+                        vsc = p.Label,
+                        endereco = p.Address,
+                        configurado = p.Configured,
+                        estado = p.State.ToString().ToLowerInvariant(),
+                        linha = p.HeaderText,
+                        evidencia = p.Configured ? p.EvidenceLine : null
+                    }),
                     vscs,
                     milissegundos = Math.Round(started.Elapsed.TotalMilliseconds, 0)
                 }, true));
@@ -962,7 +1029,7 @@ public static class Cli
     }
 
     /// <summary>Uma sessão do VSC no formato que o --vsc-scan imprime e o painel desenha.</summary>
-    private static object VscSessionJson(VscLog.Session s)
+    private static object VscSessionJson(VscLog.Session s, string? proxyLine = null)
     {
         var (verdict, tone) = s.Verdict();
         var (routes, db, portValue, portReturn) = s.Info();
@@ -1005,7 +1072,7 @@ public static class Cli
                 },
             veredito = verdict,
             tom = tone,
-            evidencia = VscLog.Evidence(s)
+            evidencia = VscLog.Evidence(s, proxyLine)
         };
     }
 
