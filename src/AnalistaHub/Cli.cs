@@ -30,7 +30,8 @@ public static class Cli
             or "--diagnostico" or "--accent" or "--tool-visibility"
             or "--check-update" or "--download-update" or "--apply-update" or "--update-flow"
             or "--update-channels" or "--set-channel"
-            or "--set-rede-path" or "--sign-tools" or "--validate-rede" or "--import-rede" or "--search-sse";
+            or "--set-rede-path" or "--sign-tools" or "--validate-rede" or "--import-rede" or "--search-sse"
+            or "--vsc-scan" or "--vsc-servers";
 
     public static int Run(string[] args, ToolCatalog catalog)
     {
@@ -71,6 +72,7 @@ public static class Cli
                 output.AppendLine("  AnalistaHub.exe --update-channels   mostra o canal efetivo, a origem e a URL de cada provedor");
                 output.AppendLine("  AnalistaHub.exe --set-channel <canal>   troca o canal (main/beta) gravando settings.json e config.local.json");
                 output.AppendLine("  AnalistaHub.exe --apply-update      aplica a atualização preparada e reabre o app");
+                output.AppendLine("  AnalistaHub.exe --vsc-servers \"<texto>\"  valida o texto dos servidores do VSC (uma linha por servidor)");
                 break;
 
             case "--hotkeys":
@@ -286,6 +288,11 @@ public static class Cli
                         if (!tool.DatasetExists)
                             problems.Add(new { id = tool.Id, problema = "base não encontrada: " + tool.ExpandedDataset });
                     }
+                    else if (tool.IsPanel)
+                    {
+                        // VSC-001: painel é código do app — não tem script nem base para conferir.
+                        // O que o gate ainda checa para ela é o resto (descrição, ícone, campos).
+                    }
                     else if (!skipScripts && !tool.ScriptExists)
                         problems.Add(new { id = tool.Id, problema = "script não encontrado: " + tool.ExpandedScript });
                     // A regra R9 (script ao lado do manifesto, sem caminho, nunca no Espanso) é
@@ -335,6 +342,21 @@ public static class Cli
                     // que ninguém usa — o gate manda remover.
                     if (ManifestoDeclara("trigger", tool.SourcePath))
                         problems.Add(new { id = tool.Id, problema = "manifesto ainda declara \"trigger\" — remova o campo (CFG-002, 2.2.1)" });
+
+                    // CFG-007: exigência de configuração precisa de alvo completo. Sem "section", o
+                    // bloqueio não teria onde destacar e a mensagem citaria uma chave de arquivo
+                    // (`vsc-log.vscs`) em vez de um lugar da tela.
+                    foreach (var exigencia in tool.RequiredConfig)
+                    {
+                        if (string.IsNullOrWhiteSpace(exigencia.Key))
+                            problems.Add(new { id = tool.Id, problema = "requiredConfig: item sem \"key\"" });
+                        else if (string.IsNullOrWhiteSpace(exigencia.Section))
+                            problems.Add(new
+                            {
+                                id = tool.Id,
+                                problema = $"requiredConfig: «{exigencia.Key}» sem \"section\" — é a área que o destaque procura"
+                            });
+                    }
                 }
 
                 // Chaves ${CFG:...} que o catálogo pediu e a máquina não tem. NÃO é erro de catálogo
@@ -555,6 +577,110 @@ public static class Cli
                 return 0;
             }
 
+            case "--vsc-servers":
+            {
+                // VSC-001: prova o texto do editor de servidores sem abrir a interface. O texto vem
+                // como argumento ou pelo STDIN (STDIN evita escapar quebra de linha no shell).
+                // Devolve os itens normalizados e TODAS as linhas com problema — o mesmo parser que
+                // o botão "Salvar servidores" usa.
+                var texto = args.ElementAtOrDefault(1) ?? "";
+                if (texto.Length == 0 && !Console.IsInputRedirected)
+                    return Fail(output, "informe o texto: AnalistaHub.exe --vsc-servers \"<uma linha por servidor>\" " +
+                                        "(ou mande o texto pelo STDIN)");
+
+                if (texto.Length == 0)
+                {
+                    try { texto = Console.In.ReadToEnd(); } catch { texto = ""; }
+                }
+
+                var (itens, problemas) = VscServersText.Parse(texto);
+                output.AppendLine(Json(new
+                {
+                    ok = problemas.Count == 0,
+                    servidores = itens,
+                    quantidade = itens.Count,
+                    problemas
+                }, true));
+                Write(output.ToString());
+                return problemas.Count == 0 ? 0 : 1;
+            }
+
+            case "--vsc-scan":
+            {
+                // VSC-001: diagnóstico sem interface — a MESMA engine que o painel usa. Serve para
+                // comparar com o protótipo validado (vsc-recon/vsc_scan.py) e para o analista conferir
+                // sem abrir janela nenhuma.
+                var numero = args.ElementAtOrDefault(1) ?? "";
+                if (numero.Length == 0 || numero.StartsWith("--", StringComparison.Ordinal))
+                    return Fail(output, "informe o número: AnalistaHub.exe --vsc-scan <numero> " +
+                                        "[--minutes N] [--origem N] [--vsc RÓTULO]");
+
+                var minutos = Math.Clamp(IntArg(args, "--minutes", 15), 1, 24 * 60);
+                var origem = StrArg(args, "--origem");
+                var alvo = StrArg(args, "--vsc");
+
+                var fleet = VscLog.Fleet();
+                if (fleet.Count == 0)
+                    return Fail(output,
+                        "frota do VSC não configurada.\nPreencha \"vsc-log.vscs\" em " + LocalConfig.FilePath +
+                        " ou na página da ferramenta (Configurações → VSC Log Monitor).\n" +
+                        "Ex.: \"vsc-log.vscs\": [\"VSC 1|192.0.2.10\", \"VSC 2|192.0.2.11\"]");
+
+                var rota = "manual (--vsc)";
+                if (alvo is not null)
+                {
+                    fleet = fleet.Where(h => h.Label.Contains(alvo, StringComparison.OrdinalIgnoreCase) ||
+                                             h.Address == alvo).ToList();
+                }
+                else
+                {
+                    // VSC-005: sem --vsc, o aparelho é escolhido pelo DDD do número
+                    var escolha = VscLog.RouteByDdd(numero, fleet);
+                    fleet = escolha.Hosts;
+                    rota = escolha.Note;
+                }
+                if (fleet.Count == 0) return Fail(output, $"nenhum VSC da frota casa com «{alvo}»");
+
+                var started = System.Diagnostics.Stopwatch.StartNew();
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
+                var scans = Task.WhenAll(fleet.Select(h => VscLog.ScanAsync(h, numero, origem, minutos, cts.Token)))
+                                .GetAwaiter().GetResult();
+                started.Stop();
+
+                var vscs = scans.Select(r => new
+                {
+                    vsc = r.Host.Label,
+                    host = r.Host.Address + ":" + r.Host.Port,
+                    ok = r.Ok,
+                    erro = r.Error,
+                    arquivo = r.LogFile,
+                    relogio = VscLog.HumanOffset(r.ClockOffsetSeconds),
+                    offset_s = Math.Round(r.ClockOffsetSeconds, 1),
+                    janela_truncada = r.WindowTruncated,
+                    comeca_em = r.FirstLineWhen,
+                    minutos = r.MinutesUsed,
+                    minutos_pedidos = r.MinutesRequested,
+                    teto_do_aparelho = r.Host.EffectiveCap,
+                    janela_limitada = r.Capped,
+                    linhas = r.Lines,
+                    sessoes = r.Sessions.Select(VscSessionJson).ToList()
+                }).ToList();
+
+                output.AppendLine(Json(new
+                {
+                    ok = scans.Any(s => s.Ok),
+                    rota,
+                    numero,
+                    origem,
+                    termos = VscLog.Terms(numero, origem),
+                    minutos,
+                    frota = fleet.Select(h => $"{h.Label}|{h.Address}:{h.Port}"),
+                    vscs,
+                    milissegundos = Math.Round(started.Elapsed.TotalMilliseconds, 0)
+                }, true));
+                break;
+            }
+
             case "--list-tools":
             {
                 var tools = catalog.Tools.Select(t => new
@@ -562,10 +688,10 @@ public static class Cli
                     id = t.Id,
                     nome = t.Name,
                     icone = t.Icon,
-                    tipo = t.IsDataset ? "dataset" : "script",
+                    tipo = t.IsPanel ? "panel" : t.IsDataset ? "dataset" : "script",
                     estado = t.IsBroken ? "com problema: " + t.LoadError : "ok",
-                    script = t.IsDataset ? null : t.ExpandedScript,
-                    script_existe = t.IsDataset ? (bool?)null : t.ScriptExists,
+                    script = t.OpensPanel ? null : t.ExpandedScript,
+                    script_existe = t.OpensPanel ? (bool?)null : t.ScriptExists,
                     base_local = t.IsDataset ? t.ExpandedDataset : null,
                     base_existe = t.IsDataset ? t.DatasetExists : (bool?)null,
                     entradas = t.Inputs.Select(i => new { chave = i.Key, rotulo = i.Label, tipo = i.Type, usa_clipboard = i.EmptyUsesClipboard }),
@@ -604,6 +730,12 @@ public static class Cli
                 var tool = catalog.Find(args.ElementAtOrDefault(1) ?? "");
                 if (tool is null) return Fail(output, "ferramenta não encontrada");
                 var value = args.ElementAtOrDefault(2) ?? "";
+
+                // ferramenta de painel próprio: a consulta equivalente sem interface é o --vsc-scan
+                if (tool.IsPanel)
+                    return Fail(output,
+                        $"«{tool.Id}» abre painel próprio — sem interface, use:" +
+                        "\n  AnalistaHub.exe --vsc-scan <numero> [--minutes N] [--vsc RÓTULO]");
 
                 // ferramenta de base local: consulta em memória, sem processo nem rede
                 if (tool.IsDataset)
@@ -914,6 +1046,63 @@ public static class Cli
         var idx = Array.IndexOf(args, name);
         if (idx < 0 || idx + 1 >= args.Length) return fallback;
         return int.TryParse(args[idx + 1], out var value) ? value : fallback;
+    }
+
+    /// <summary>Valor de um argumento nomeado (<c>--origem 5511…</c>); null quando ausente.</summary>
+    private static string? StrArg(string[] args, string name)
+    {
+        var idx = Array.IndexOf(args, name);
+        if (idx < 0 || idx + 1 >= args.Length) return null;
+        var value = args[idx + 1];
+        return value.StartsWith("--", StringComparison.Ordinal) ? null : value;
+    }
+
+    /// <summary>Uma sessão do VSC no formato que o --vsc-scan imprime e o painel desenha.</summary>
+    private static object VscSessionJson(VscLog.Session s)
+    {
+        var (verdict, tone) = s.Verdict();
+        var (routes, db, portValue, portReturn) = s.Info();
+        var media = s.Media();
+        var cdr = s.Cdr();
+        var fromTo = s.FromTo();
+        var cause = s.Cause().Code;
+
+        return new
+        {
+            id = s.Id,
+            tipo = s.Kind,
+            inicio = s.Start,
+            linhas = s.Records.Count,
+            origem = fromTo?.OriginNumber,
+            origem_ip = fromTo?.OriginIp,
+            pedido = fromTo?.Requested,
+            rotas_tabela = routes,
+            portabilidade_db = db,
+            portabilidade_valor = portValue,
+            portabilidade_retorno = portReturn,
+            rotas = s.Attempts().Select(a => new
+            {
+                uri = a.Uri,
+                destinos = a.Destinations,
+                codigo = a.Final,
+                causa = a.Final.HasValue && a.Final == cause && cause != 200
+            }),
+            midia = media.Ports is null
+                ? null
+                : new { portas = media.Ports, eventos = media.Events, relay = media.Relay },
+            cdr = cdr is null
+                ? null
+                : new
+                {
+                    id = cdr.Value.Id,
+                    duracao_s = cdr.Value.Duration,
+                    disconnect = cdr.Value.Disconnect,
+                    texto = cdr.Value.Text
+                },
+            veredito = verdict,
+            tom = tone,
+            evidencia = VscLog.Evidence(s)
+        };
     }
 
     /// <summary>

@@ -760,13 +760,13 @@ public static class UpdateService
         });
     }
 
-    // ---------------------------------------------------------------- utilitários
-
     /// <summary>
     /// Valor literal dentro de um .cmd: "%" é expandido pelo cmd na leitura da linha (pasta
     /// "C:\Users\a%PATH%b" viraria outro caminho e o rollback apagaria a pasta errada).
     /// </summary>
     private static string Cmd(string valor) => valor.Replace("%", "%%");
+
+    // ---------------------------------------------------------------- utilitários
 
     /// <summary>
     /// O SHA-256 vem do mesmo manifesto que a URL: com HTTP puro quem está no caminho troca os dois
@@ -777,6 +777,19 @@ public static class UpdateService
         if (!Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var uri)) return false;
         if (uri.Scheme == Uri.UriSchemeHttps) return true;
         return uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback;
+    }
+
+    /// <summary>
+    /// Versão com sufixo de pré-release (<c>2.5.0-beta.1</c>). Só é oferecida no canal que a publica —
+    /// no <c>main</c> ela esconderia a estável.
+    /// </summary>
+    private static bool IsPreRelease(string version)
+    {
+        var v = (version ?? "").Trim();
+        if (v.StartsWith('v') || v.StartsWith('V')) v = v[1..];
+        var plus = v.IndexOf('+');
+        if (plus >= 0) v = v[..plus];           // metadado de build não é pré-release
+        return v.IndexOf('-') > 0;
     }
 
     private static HttpClient CreateClient()
@@ -865,19 +878,6 @@ public static class UpdateService
 
     /// <summary>Compara versões numéricas ("0.2.0" &gt; "0.1.9"). Texto sem número perde de qualquer versão.</summary>
     public static bool IsNewer(string latest, string current) => CompareVersions(latest, current) > 0;
-
-    /// <summary>
-    /// Versão com sufixo de pré-release (<c>2.5.0-beta.1</c>): só é oferecida no canal que a publica —
-    /// no <c>main</c> ela esconderia a estável.
-    /// </summary>
-    private static bool IsPreRelease(string version)
-    {
-        var v = (version ?? "").Trim();
-        if (v.StartsWith('v') || v.StartsWith('V')) v = v[1..];
-        var plus = v.IndexOf('+');
-        if (plus >= 0) v = v[..plus];           // metadado de build não é pré-release
-        return v.IndexOf('-') > 0;
-    }
 
     /// <summary>
     /// Compara versão publicada × instalada: &gt;0 mais nova, 0 igual, &lt;0 anterior (rebaixamento).

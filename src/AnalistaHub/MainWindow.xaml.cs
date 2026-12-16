@@ -49,6 +49,14 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private readonly Dictionary<string, (TextBox Entrada, Button Buscar, Action Disparar)> _homeCampos =
         new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// CFG-007: áreas da página da ferramenta que podem ser destacadas (título do bloco ou rótulo de
+    /// campo → elemento). A página é montada em código a cada navegação, então o mapa é refeito no
+    /// mesmo gesto.
+    /// </summary>
+    private readonly Dictionary<string, FrameworkElement> _areas = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Área que o próximo desenho da página deve destacar (redirect do CFG-007).</summary>
+    private string? _destaquePendente;
     private bool _nudging;
 
     // UI-004 (2.3): tamanho ÚNICO em DIP (1120×760), que o Windows converte para pixels conforme a
@@ -427,6 +435,7 @@ public sealed partial class MainWindow : Window
         ContentScroll.ChangeView(null, 0, null);
         // a página antiga deixa de existir: o gesto de canal só vale para a montagem nova
         _trocarCanal = null;
+        _areas.Clear();   // CFG-007: a página é remontada; o mapa de áreas vale só para este desenho
 
         if (item.Kind == "home") ShowHome();
         else if (item.Kind == "settings") ShowSettings();
@@ -741,7 +750,10 @@ public sealed partial class MainWindow : Window
             Foreground = (Brush)Application.Current.Resources["HubAccentBrush"]
         });
         panel.Children.Add(body);
-        ContentPanel.Children.Add(Card(panel));
+        var card = Card(panel);
+        // CFG-007: guarda o bloco para o destaque por título ("Servidores do VSC", por exemplo)
+        _areas[heading] = card;
+        ContentPanel.Children.Add(card);
     }
 
     /// <summary>
@@ -831,6 +843,75 @@ public sealed partial class MainWindow : Window
         panel.Children.Add(new TextBlock { Text = key, Width = 150, FontSize = 12, Opacity = 0.7 });
         panel.Children.Add(new TextBlock { Text = value, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 560 });
         return panel;
+    }
+
+    /// <summary>
+    /// VSC-004 — editor dos servidores do painel do VSC.
+    ///
+    /// Endereço de infraestrutura não pode morar no repositório, então a tela é o lugar de informar:
+    /// uma linha por servidor, no formato <c>RÓTULO|endereço[:porta]</c>. Grava na chave
+    /// <c>vsc-log.vscs</c> do <c>config.local.json</c> (arquivo da máquina, fora do git) e recarrega a
+    /// frota do painel já aberto, sem reiniciar.
+    /// </summary>
+    private StackPanel BuildVscServersEditor()
+    {
+        var painel = new StackPanel { Spacing = 8 };
+
+        var caixa = new TextBox
+        {
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.NoWrap,
+            FontFamily = new FontFamily("Consolas"),
+            FontSize = 12.5,
+            Height = 96,
+            PlaceholderText = "VSC 1|192.0.2.10|30",
+            Text = string.Join(Environment.NewLine, LocalConfig.GetList("vsc-log.vscs"))
+        };
+
+        var aviso = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+
+        var salvar = new Button { Content = "Salvar servidores" };
+        if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var estilo) && estilo is Style s)
+            salvar.Style = s;
+
+        salvar.Click += (_, _) =>
+        {
+            // VSC-001: o parser vive em Services/VscServersText (o mesmo que o diagnóstico
+            // --vsc-servers usa) e devolve TODAS as linhas com problema, não só a primeira.
+            var (itens, problemas) = VscServersText.Parse(caixa.Text);
+            if (problemas.Count > 0)
+            {
+                aviso.Text = string.Join("\n", problemas);
+                aviso.Foreground = new SolidColorBrush(UiKit.Bad);
+                aviso.Visibility = Visibility.Visible;
+                return;
+            }
+
+            var gravou = LocalConfig.Set("vsc-log.vscs", VscServersText.Format(itens));
+            AppPaths.Log($"VSC: {itens.Count} servidor(es) gravado(s) na configuração local — ok={gravou}");
+
+            aviso.Text = gravou
+                ? (itens.Count == 0
+                    ? "Nenhum servidor configurado — o painel abre avisando."
+                    : $"{itens.Count} servidor(es) salvo(s). O painel já usa esta lista.")
+                : "Não consegui gravar o arquivo de configuração — veja o log.";
+            aviso.Foreground = new SolidColorBrush(gravou ? UiKit.Ok : UiKit.Bad);
+            aviso.Visibility = Visibility.Visible;
+
+            ToolPanels.ReloadFleet();
+        };
+
+        painel.Children.Add(Muted("Uma linha por servidor: endereço[:porta] ou RÓTULO|endereço[:porta]|teto_em_min|DDDs. " +
+                                  "Exemplos: 192.0.2.10 e VSC 1|192.0.2.11|30|11,21 — porta 80 quando não informada. " +
+                                  "Sem rótulo, o endereço é o nome do servidor na tela. " +
+                                  "O teto de janela é o custo da leitura: o aparelho mais movimentado gasta " +
+                                  "~15 s por minuto de log (sem teto, 30 min). Os DDDs fazem a ferramenta " +
+                                  "consultar só o servidor da região do número; sem eles, consulta todos. " +
+                                  "Estes dados ficam só nesta máquina."));
+        painel.Children.Add(caixa);
+        painel.Children.Add(salvar);
+        painel.Children.Add(aviso);
+        return painel;
     }
 
     // ================================================================== início
@@ -966,9 +1047,9 @@ public sealed partial class MainWindow : Window
 
                     aviso.Visibility = Visibility.Collapsed;
 
-                    if (tool.IsDataset)
+                    if (tool.OpensPanel)
                     {
-                        SsePanelController.Open(valor);
+                        ToolPanels.Open(tool, valor);
                         return;
                     }
 
@@ -1036,6 +1117,11 @@ public sealed partial class MainWindow : Window
     /// <summary>Qual bloco da página da ferramenta resolve cada estado (clique na bolinha).</summary>
     public static string AreaDeConfiguracao(ToolManifest tool, ToolStatusSnapshot estado)
     {
+        // CFG-007: a área é a que o próprio manifesto declara para a chave que falta
+        if (estado.Reason.Contains("Configuração incompleta", StringComparison.OrdinalIgnoreCase) &&
+            ConfigGate.Faltando(tool) is { Count: > 0 } faltasCfg)
+            return faltasCfg[0].Section;
+
         if (estado.Reason.Contains("tabela NM", StringComparison.OrdinalIgnoreCase) ||
             estado.Reason.Contains("Base de dados", StringComparison.OrdinalIgnoreCase))
             return "Base de dados";
@@ -1054,21 +1140,26 @@ public sealed partial class MainWindow : Window
     {
         if (string.IsNullOrWhiteSpace(titulo)) return;
 
-        foreach (var filho in ContentPanel.Children)
+        // CFG-007/UI-006: o mapa de áreas é a fonte (comparação sem caixa de maiúsculas/minúsculas —
+        // o título do card sai em CAIXA ALTA desde a UI-006, e a busca por texto exato errava).
+        if (!_areas.TryGetValue(titulo, out var alvo))
         {
-            if (filho is not Border card || card.Child is not StackPanel painel) continue;
-            var cabecalho = painel.Children.OfType<TextBlock>().FirstOrDefault();
-            if (cabecalho is null || !string.Equals(cabecalho.Text, titulo, StringComparison.Ordinal)) continue;
-
-            card.BorderBrush = new SolidColorBrush(UiKit.Warn);
-            card.BorderThickness = new Thickness(2);
-            card.StartBringIntoView();
-            _ = PiscarAsync(card);
-            AppPaths.Log($"status: destaque no bloco «{titulo}»");
+            AppPaths.Log($"status: bloco «{titulo}» não existe nesta página — nada destacado");
             return;
         }
 
-        AppPaths.Log($"status: bloco «{titulo}» não existe nesta página — nada destacado");
+        if (alvo is not Border card)
+        {
+            alvo.StartBringIntoView();
+            AppPaths.Log($"status: destaque em «{titulo}» (elemento sem borda)");
+            return;
+        }
+
+        card.BorderBrush = new SolidColorBrush(UiKit.Warn);
+        card.BorderThickness = new Thickness(2);
+        card.StartBringIntoView();
+        _ = PiscarAsync(card);
+        AppPaths.Log($"status: destaque no bloco «{titulo}»");
     }
 
     /// <summary>Pinta a borda do último card acrescentado (usado pelos avisos de credencial).</summary>
@@ -1168,7 +1259,8 @@ public sealed partial class MainWindow : Window
 
         // PKG-005: o sintoma do antivírus é este — o manifesto existe, o script não. O relatório é o
         // caminho para o suporte; a bolinha da ferramenta já está laranja por causa disto (SQ-008).
-        if (!tool.IsDataset && !tool.ScriptExists)
+        // Ferramenta de painel (kind: panel) não declara script: não entra nesta checagem.
+        if (!tool.OpensPanel && !tool.ScriptExists)
         {
             var corpoSemScript = new StackPanel { Spacing = 10 };
             corpoSemScript.Children.Add(Para(
@@ -1209,14 +1301,14 @@ public sealed partial class MainWindow : Window
         how.Children.Add(KeyValue("Busca / atalho", $"{App.Settings.Hotkey} → digite o nome da ferramenta → Enter"));
         how.Children.Add(KeyValue("Exemplo", tool.Examples.Count > 0 ? string.Join("   ·   ", tool.Examples) : "—"));
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0) };
-        if (tool.IsDataset)
+        if (tool.OpensPanel)
         {
             var openData = new Button
             {
-                Content = "Abrir consulta",
+                Content = tool.IsPanel ? "Abrir painel" : "Abrir consulta",
                 Style = (Style)Application.Current.Resources["AccentButtonStyle"]
             };
-            openData.Click += (_, _) => SsePanelController.Open();
+            openData.Click += (_, _) => ToolPanels.Open(tool);
             actions.Children.Add(openData);
 
             var openHudData = new Button { Content = "Abrir no comando" };
@@ -1236,6 +1328,11 @@ public sealed partial class MainWindow : Window
         // padrao; volta com o toggle "Comentarios extras"). Nas demais ferramentas continua sempre.
         if (App.Settings.ShowExtras || !string.Equals(tool.Id, "mkt-serial", StringComparison.OrdinalIgnoreCase))
             AddBlock("Como executar", how);
+
+        // VSC-004: servidores do VSC são configuração da máquina. A tela é o lugar de informar o
+        // endereço — o repositório é público e nunca traz IP de infraestrutura.
+        if (tool.IsPanel && string.Equals(tool.Id, ToolPanels.VscToolId, StringComparison.OrdinalIgnoreCase))
+            AddBlock("Servidores do VSC", BuildVscServersEditor());
 
         // base local: transparência de onde vêm os dados e como atualizar
         if (tool.IsDataset)
@@ -1377,6 +1474,9 @@ public sealed partial class MainWindow : Window
             };
             var statusHost = Muted("");
             var confirmarTroca = false;
+
+            // CFG-007: o campo do servidor é a área que o destaque procura quando falta configurar
+            _areas["Servidor do inventário (IP ou host)"] = campoHost;
 
             // MKT-006: o botao "Salvar" saiu da linha. Grava no Enter ou quando "Testar conexao" e
             // acionado; perder o foco NAO grava (evita gravar host digitado pela metade). A troca de
@@ -1828,7 +1928,7 @@ public sealed partial class MainWindow : Window
         // CFG-003 + CFG-009: o que o atalho faz quando e acionado — por ferramenta, padrao
         // "Aguardar input". Apresentacao: toggle a esquerda (OFF = Aguardar input), rotulo do estado
         // a direita e subtitulo descrevendo o estado escolhido.
-        if (!tool.IsDataset && tool.Inputs.Count > 0)
+        if (!tool.OpensPanel && tool.Inputs.Count > 0)
         {
             var comportamento = new StackPanel { Spacing = 6 };
             var atual = SettingsService.ShortcutBehaviorFor(tool.Id);
@@ -1920,6 +2020,82 @@ public sealed partial class MainWindow : Window
                 }
             });
         }
+
+        // CFG-007: a página foi aberta por um bloqueio de configuração? Mostra onde falta preencher.
+        // O pedido vale para UM desenho: na próxima navegação a página volta ao normal.
+        if (_destaquePendente is { } secaoPendente)
+        {
+            _destaquePendente = null;
+            HighlightArea(secaoPendente);
+        }
+    }
+
+    /// <summary>
+    /// CFG-007: abre a página da ferramenta com a área da configuração pendente destacada.
+    /// Redesenha quando a página já é a atual (navegar para o mesmo item não dispara evento).
+    /// </summary>
+    public void GoToToolConfig(string toolId, string section)
+    {
+        _destaquePendente = section;
+
+        var jaNaPagina = NavList.SelectedItem is NavItem atual &&
+                         string.Equals(atual.ToolId, toolId, StringComparison.OrdinalIgnoreCase);
+
+        if (jaNaPagina) RenderSelectedPage();
+        else NavigateTo(toolId);
+    }
+
+    /// <summary>
+    /// CFG-007: leva a área para a vista e pisca a borda dela três vezes, devolvendo o valor original
+    /// no fim — a página não fica marcada para sempre. Elemento sem borda (painel, por exemplo) só é
+    /// trazido para a vista.
+    /// </summary>
+    private void HighlightArea(string section)
+    {
+        if (!_areas.TryGetValue(section, out var alvo))
+        {
+            AppPaths.Log($"config: área «{section}» não existe nesta página — destaque não aplicado");
+            return;
+        }
+
+        // o layout só existe depois do desenho: enfileira no fim da fila para o BringIntoView valer
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            try { alvo.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = true }); }
+            catch (Exception ex) { AppPaths.Log("config: BringIntoView falhou — " + ex.Message); }
+        });
+
+        Brush? bordaOriginal = null;
+        var espessuraOriginal = new Thickness(0);
+        switch (alvo)
+        {
+            case Border b: bordaOriginal = b.BorderBrush; espessuraOriginal = b.BorderThickness; break;
+            case Control c: bordaOriginal = c.BorderBrush; espessuraOriginal = c.BorderThickness; break;
+        }
+        if (bordaOriginal is null) return;
+
+        var destaque = new SolidColorBrush(UiKit.Warn);
+        var passos = 0;
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(420);
+        timer.IsRepeating = true;
+        timer.Tick += (_, _) =>
+        {
+            passos++;
+            var aceso = passos % 2 == 1;
+            var cor = aceso ? destaque : bordaOriginal;
+            var espessura = aceso ? new Thickness(2) : espessuraOriginal;
+
+            switch (alvo)
+            {
+                case Border b: b.BorderBrush = cor; b.BorderThickness = espessura; break;
+                case Control c: c.BorderBrush = cor; c.BorderThickness = espessura; break;
+            }
+
+            if (passos < 6) return;
+            timer.Stop();
+        };
+        timer.Start();
     }
 
     private static string Truncate(string s, int max) => string.IsNullOrEmpty(s) || s.Length <= max ? s : s[..max] + "…";
@@ -2471,16 +2647,17 @@ public sealed partial class MainWindow : Window
             updateRing.IsActive = state.Busy;
             updateRing.Visibility = state.Busy ? Visibility.Visible : Visibility.Collapsed;
 
-            var baixando = state.Stage == UpdateStage.Downloading;
+            var baixando = state.Stage is UpdateStage.Downloading or UpdateStage.Verifying;
             updateBar.Visibility = baixando ? Visibility.Visible : Visibility.Collapsed;
             updateBar.IsIndeterminate = false;
-            if (baixando) updateBar.Value = Math.Round(state.Fraction * 100);
+            if (baixando) updateBar.Value = Math.Round((state.Stage == UpdateStage.Verifying ? 1 : state.Fraction) * 100);
 
             checkNow.IsEnabled = !state.Busy;
             checkNow.Content = state.Stage switch
             {
                 UpdateStage.Checking => "Verificando…",
                 UpdateStage.Downloading => $"Baixando… {state.Fraction:P0}",
+                UpdateStage.Verifying => "Conferindo…",
                 UpdateStage.Ready => "Instalar",
                 UpdateStage.Installing => "Instalando…",
                 UpdateStage.Downgrade => "Instalar versão anterior…",

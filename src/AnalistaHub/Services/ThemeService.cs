@@ -33,7 +33,7 @@ public static class ThemeService
 
             try { HudController.Rebuild(); } catch (Exception ex) { AppPaths.Log("tema: HUD — " + ex.Message); }
             try { ToastController.Rebuild(); } catch (Exception ex) { AppPaths.Log("tema: aviso — " + ex.Message); }
-            try { SsePanelController.Rebuild(); } catch (Exception ex) { AppPaths.Log("tema: consulta — " + ex.Message); }
+            try { ToolPanels.RebuildOnThemeChange(); } catch (Exception ex) { AppPaths.Log("tema: painéis — " + ex.Message); }
         });
     }
 }

@@ -13,6 +13,7 @@
 # Regras:
 #   • para cada tools\*.json: se declara "script", exige tools\<script> no zip;
 #     se declara "dataset", exige o arquivo da base;
+#     se declara kind "panel" (janela é código do app), não exige script nem base;
 #   • AnalistaHub.exe na raiz;
 #   • .ps1 sem manifesto é AVISO (script órfão), não problema — a regra cobra o par manifesto→script.
 
@@ -88,6 +89,14 @@ try {
                 if (-not $achado) { Falhar "$nome (id=$id) aponta base ausente no zip: $declarado" }
                 else { Write-Host "   ok: $nome -> $achado (base de consulta)" }
             }
+            continue
+        }
+
+        # Ferramenta cuja janela é código do app (kind "panel", R2 de REGRAS-DE-FERRAMENTA.md):
+        # não tem script .ps1 nem base para conferir. Antes o gate só conhecia "dataset" e reprovava
+        # o vsc-log — o primeiro build da 2.5 falhou por isso, com o pacote correto.
+        if ($json.kind -eq 'panel') {
+            Write-Host "   ok: $nome -> janela do app (kind panel, sem script)"
             continue
         }
 

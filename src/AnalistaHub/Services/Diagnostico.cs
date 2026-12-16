@@ -180,7 +180,7 @@ public static class Diagnostico
             {
                 id = t.Id,
                 problema = t.IsBroken ? t.LoadError : null,
-                script_existe = t.IsDataset ? (bool?)null : t.ScriptExists,
+                script_existe = t.OpensPanel ? (bool?)null : t.ScriptExists,
                 base_existe = t.IsDataset ? t.DatasetExists : (bool?)null
             }),
             avisos
@@ -201,7 +201,8 @@ public static class Diagnostico
                 motivo = $"manifesto com problema em «{tool.Name}»";
                 return true;
             }
-            if (!tool.IsDataset && !tool.ScriptExists)
+            // painel próprio (kind: panel) não declara script — não é "script não encontrado"
+            if (!tool.OpensPanel && !tool.ScriptExists)
             {
                 motivo = $"script de «{tool.Name}» nao encontrado";
                 return true;

@@ -39,6 +39,7 @@ digitado na janela ativa, conforme a ferramenta declara.
 | **Consulta SSE** | Dado uma cidade, sigla Anatel ou UF, devolve a Sigla Anatel e o estado de qualquer município do Brasil e, onde houver planilha do SSE, também **NM (NMS)**, **OLT (modelo)** e **VPN**. Tem janela própria de resultados: digite, `↑↓`, `Enter` copia. Funciona sem rede, sem VPN e sem credencial. |
 | **Consulta SN** | Consulta o **Serial Number** da RB (MikroTik) no inventário e devolve o SN+1 — o próximo da sequência. Precisa de credencial do inventário. |
 | **MACVendor** | Dado um MAC, devolve o **fabricante** do prefixo (base do `api.macvendors.com`), com cache local. Aceita qualquer separador; se o campo estiver vazio, usa o que estiver na área de transferência. |
+| **VSC Log Monitor** | Consulta a tentativa de ligação de um número no log do VSC e mostra a rota, a mídia e o veredito. Janela própria do HUB, com um filtro por VSC configurado. |
 
 Ferramentas novas entram sem recompilar: basta um arquivo `.json` em
 `%LOCALAPPDATA%\AnalistaHub\tools\`.

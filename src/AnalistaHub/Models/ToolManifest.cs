@@ -10,7 +10,7 @@ public sealed class ToolInput
     public string Label { get; set; } = "";
     /// <summary>Argumento passado ao script, ex.: "-Ip".</summary>
     public string Arg { get; set; } = "";
-    /// <summary>text | ip | mac</summary>
+    /// <summary>text | ip | mac | phone</summary>
     public string Type { get; set; } = "text";
     /// <summary>
     /// Campo de IP que pede ping do destino enquanto o analista digita (NET-001, regra R14).
@@ -136,6 +136,26 @@ public sealed class NetworkRequirement
 }
 
 /// <summary>
+/// CFG-007: configuração mínima para a ferramenta funcionar. Quando falta, a abertura é negada, o
+/// usuário é levado à página da ferramenta e a área indicada é destacada.
+///
+/// A chave é do <c>config.local.json</c> (ex.: <c>vsc-log.vscs</c>); o teste de "está preenchida" é
+/// do <see cref="Services.ConfigGate"/>, que conhece as chaves cuja leitura é indireta (a frota do
+/// VSC também aceita a chave antiga <c>vsc-log.host</c>).
+/// </summary>
+public sealed class RequiredConfig
+{
+    /// <summary>Chave do config.local.json que precisa estar preenchida.</summary>
+    public string Key { get; set; } = "";
+
+    /// <summary>
+    /// Nome da área na página da ferramenta — é o texto que a mensagem cita e a chave que o destaque
+    /// procura na tela (título do bloco ou rótulo do campo).
+    /// </summary>
+    public string Section { get; set; } = "";
+}
+
+/// <summary>
 /// Manifesto de uma ferramenta. É o contrato que as próximas sessões preenchem:
 /// uma ferramenta nova entra copiando um .json, sem recompilar o HUB.
 /// </summary>
@@ -154,7 +174,7 @@ public sealed class ToolManifest
     /// Trocar o ícone é editar esta linha: nenhum código muda.
     /// </summary>
     public string Icon { get; set; } = "\uE8A7";
-    /// <summary>script (executa um programa) | dataset (consulta uma base local, sem processo).</summary>
+    /// <summary>script (executa um programa) | dataset (consulta uma base local) | panel (janela própria no HUB).</summary>
     public string Kind { get; set; } = "script";
     /// <summary>Base local da ferramenta do tipo dataset, relativa à pasta do app ou absoluta.</summary>
     public string Dataset { get; set; } = "";
@@ -166,6 +186,11 @@ public sealed class ToolManifest
     public ToolOutput Output { get; set; } = new();
     public CredentialRequirement? Credentials { get; set; }
     public NetworkRequirement? Network { get; set; }
+    /// <summary>
+    /// CFG-007: o que precisa estar configurado nesta máquina para a ferramenta abrir. Sem o bloco,
+    /// nenhuma exigência é feita (o comportamento das ferramentas que já existiam não muda).
+    /// </summary>
+    public List<RequiredConfig> RequiredConfig { get; set; } = new();
     public int TimeoutSeconds { get; set; } = 12;
     public string LogFile { get; set; } = "";
     public List<string> Examples { get; set; } = new();
@@ -227,6 +252,17 @@ public sealed class ToolManifest
     /// <summary>Ferramenta que consulta uma base local: não executa processo nenhum.</summary>
     [JsonIgnore]
     public bool IsDataset => string.Equals(Kind, "dataset", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Ferramenta que abre uma janela própria do HUB (VSC-001). Não executa script nem tem base local:
+    /// o painel é código do app, e a interface de invocação continua a mesma (nome/descrição/atalho).
+    /// </summary>
+    [JsonIgnore]
+    public bool IsPanel => string.Equals(Kind, "panel", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Abre um painel (base local ou janela própria) em vez de executar um script.</summary>
+    [JsonIgnore]
+    public bool OpensPanel => IsDataset || IsPanel;
 
     [JsonIgnore]
     public string ExpandedDataset =>

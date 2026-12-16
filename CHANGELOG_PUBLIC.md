@@ -3,6 +3,30 @@
 > Resumo para quem usa o app. Uma seção por versão, no máximo ~10 itens, agrupados por tema.
 > Sem ID interno, sem nome de arquivo, sem detalhe técnico — o texto detalhado fica no `PATCHLOG.md`.
 
+
+## 2.4.5 — 16/12/2026
+
+**Novidades**
+
+- **VSC Log Monitor**: uma janela só para acompanhar o log dos VSCs e responder o que aconteceu com
+  uma tentativa de ligação — rota tentada, portas de áudio e veredito. Os servidores são cadastrados
+  na página da própria ferramenta.
+- **Vários servidores do VSC de uma vez**: uma linha por servidor, só com o endereço se você quiser
+  (sem precisar inventar um rótulo) — dá para colar a lista inteira.
+- **Ferramenta sem configuração não abre vazia**: o app avisa o que falta, leva direto à página da
+  ferramenta e destaca o campo que precisa ser preenchido.
+
+**Correções**
+
+- O aviso de nova versão **não mostra mais** o texto "fixo — feche quando quiser", e o rodapé do
+  aviso não sai mais cortado (o botão "Baixar" aparecia fora da janela).
+- A janela do VSC Log ficou mais limpa: sem ícone nem nome repetido no cabeçalho.
+- Atualização por endereço não seguro (`http://` fora da própria máquina) deixou de ser aceita.
+- As credenciais passaram a ser gravadas de tal forma que uma interrupção no meio da gravação não
+  apaga o que já estava salvo.
+- O log do app agora tem tamanho máximo e não perde linha quando duas rotinas escrevem ao mesmo tempo.
+- Valores com aspas “tipográficas” (as curvas) não quebram mais o comando enviado às ferramentas.
+
 ## 2.4.4 — 15/12/2026
 
 **Novidades**
@@ -59,6 +83,7 @@
 - O app tem um **diagnóstico de ambiente** agora: menu do ícone → "Gerar diagnóstico de ambiente…".
   Sai um arquivo com o que está instalado, o que falta e a assinatura dos scripts — sem senha, sem IP e
   sem o nome de quem usa a máquina.
+
 
 ## 2.4.2 — 04/12/2026
 

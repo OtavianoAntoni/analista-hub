@@ -1,4 +1,4 @@
-<#
+﻿<#
   mkt_serial.ps1 - Consulta o Serial (SN) de uma RB MikroTik no inventario
                    "Inventário" (http://<host>:<porta>) a partir do IP.
 
@@ -147,22 +147,34 @@ function Get-EffectiveCred {
     return Get-VaultCred
 }
 
-function Read-TokenCache {
+# Dono do token: servidor + usuario. Sem isso, trocar o host ou o usuario no HUB continuava
+# usando o JWT antigo (de outro servidor/conta) por ate 45 min.
+function Get-TokenOwner([string]$user) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes(($ApiHost + ':' + $ApiPort + '|' + $user).ToLowerInvariant())
+        return ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').Substring(0, 16)
+    } finally { $sha.Dispose() }
+}
+
+function Read-TokenCache([string]$owner) {
     if ($NoCache) { return $null }
     if (-not (Test-Path -LiteralPath $TokenFile)) { return $null }
     try {
         $o = Get-Content -LiteralPath $TokenFile -Raw | ConvertFrom-Json
         if (-not $o.token) { return $null }
+        if ([string]$o.owner -ne $owner) { return $null }
         $age = ((Get-Date).ToUniversalTime() - [datetime]::Parse($o.saved_utc).ToUniversalTime()).TotalMinutes
         if ($age -gt 45) { return $null }
         return [string]$o.token
     } catch { return $null }
 }
 
-function Save-Token([string]$token) {
+function Save-Token([string]$token, [string]$owner) {
     try {
         $o = [ordered]@{
             token     = $token
+            owner     = $owner
             saved_utc = (Get-Date).ToUniversalTime().ToString('o')
         }
         ($o | ConvertTo-Json -Compress) | Set-Content -LiteralPath $TokenFile -Encoding UTF8
@@ -277,8 +289,9 @@ if (-not $cred) {
     Finish 'ERROR' '' ("Credenciais do inventario nao configuradas" + "`nPreencha usuario e senha na aba da ferramenta, no Analista Hub")
 }
 
+$tokenOwner = Get-TokenOwner $cred.User
 $tokenFromCache = $false
-$token = Read-TokenCache
+$token = Read-TokenCache $tokenOwner
 if ($token) { $tokenFromCache = $true }
 if (-not $token) {
     $auth = Invoke-Api '/api/auth_ep' @{ type = 'auth'; email = $cred.User; passw = $cred.Passw } '' 8
@@ -292,7 +305,7 @@ if (-not $token) {
         Finish 'ERROR' '' ("Login recusado pelo inventario" + "`n" + $aj.msg)
     }
     $token = [string]$aj.data.jwt_token
-    Save-Token $token
+    Save-Token $token $tokenOwner
 }
 
 # ---------------------------------------------------------------------- consulta
@@ -308,7 +321,7 @@ if ($search.Status -ne 'OK' -and ($search.Code -eq 401 -or $tokenFromCache)) {
     $aj = if ($auth.Status -eq 'OK') { ConvertFrom-JsonSafe $auth.Body } else { $null }
     if ($aj -and $aj.st -and $aj.data.jwt_token) {
         $token = [string]$aj.data.jwt_token
-        Save-Token $token
+        Save-Token $token $tokenOwner
         $search = Invoke-Api '/api/front_inv_search' @{ type = 'ip'; regex_filter = $ip } $token 10
     }
 }
@@ -330,10 +343,16 @@ $sn = ''
 
 if ($items.Count -gt 0) {
     # prioriza o registro cujo IP consultado aparece em actual_ips
+    # regex_filter e regex no servidor: 10.0.0.1 tambem casa 10.0.0.15, 10.0.0.100... Sem registro
+    # exato, so aceita o unico resultado quando ele nao lista IPs (nada a conferir); varios
+    # resultados sem match exato = SN de OUTRO equipamento, entao nao devolve nenhum.
     $exact = @($items | Where-Object { @($_.actual_ips) -contains $ip })
-    $pick = if ($exact.Count -gt 0) { $exact[0] } else { $items[0] }
-    if ($pick.unique) { $sn = ([string]$pick.unique).Trim().ToUpperInvariant() }
-    if ($items.Count -gt 1) { Write-Log ("IP $ip retornou " + $items.Count + " registros; usado key=" + $pick.key) }
+    $pick = if ($exact.Count -gt 0) { $exact[0] }
+            elseif ($items.Count -eq 1 -and @($items[0].actual_ips | Where-Object { $_ }).Count -eq 0) { $items[0] }
+            else { $null }
+    if (-not $pick) { Write-Log ("IP $ip retornou " + $items.Count + " registro(s) sem IP exato; ignorados") }
+    if ($pick -and $pick.unique) { $sn = ([string]$pick.unique).Trim().ToUpperInvariant() }
+    if ($pick -and $items.Count -gt 1) { Write-Log ("IP $ip retornou " + $items.Count + " registros; usado key=" + $pick.key) }
 }
 
 if (-not $sn) {

@@ -37,6 +37,15 @@ public static class FieldValidation
                     ? null
                     : $"«{field.Label}»: preciso de pelo menos 6 dígitos hex (ex.: 00:1A:2B).";
             }
+            case "phone":
+            {
+                // VSC-003: número discado — aceita espaço, parêntese, hífen e +55; o que vale são os
+                // dígitos. A normalização (com/sem 55, com/sem 9º dígito) é da ferramenta, não daqui.
+                var digits = new string(value.Where(char.IsDigit).ToArray());
+                return digits.Length is >= 8 and <= 15
+                    ? null
+                    : $"«{field.Label}»: esperado DDD + número (10 ou 11 dígitos, com ou sem +55).";
+            }
             default:
                 return null;
         }

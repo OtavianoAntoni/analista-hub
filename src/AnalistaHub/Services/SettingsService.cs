@@ -104,9 +104,9 @@ public sealed class AppSettings
     /// <summary>Procurar atualização sozinho, no máximo uma vez por dia.</summary>
     public bool AutoCheckUpdates { get; set; } = true;
     /// <summary>
-    /// UPD-006: o fim do download dispara a instalação e o reinício sozinhos (padrão do 2.4 —
-    /// consulta é rápida, reabrir é barato). Desligado, o usuário instala pelo botão. Vem do beta
-    /// (commit afbdc30) por backport seletivo: o 2.4.3 não carrega o resto do 2.5.1.
+    /// UPD-006: o download concluído instala e reinicia sozinho, sem passar pelo botão. É a decisão
+    /// de produto do 2.4 (consultas são rápidas, reabrir é barato); desligar aqui devolve o passo
+    /// manual "Instalar e reiniciar".
     /// </summary>
     public bool AutoInstallUpdate { get; set; } = true;
     /// <summary>ISO-8601 UTC da última verificação (inclusive a automática).</summary>
@@ -169,14 +169,27 @@ public static class AppPaths
         Directory.CreateDirectory(ToolsDir);
     }
 
+    private static readonly object LogGate = new();
+    private static bool _logDirOk;
+    /// <summary>Acima disso o hub.log vira hub.log.1 (uma geração): antes crescia sem limite.</summary>
+    private const long LogMaxBytes = 5 * 1024 * 1024;
+
     public static void Log(string msg)
     {
         try
         {
-            Ensure();
-            File.AppendAllText(LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {msg}{Environment.NewLine}");
+            // Um gate só: AppendAllText de duas threads ao mesmo tempo dá IOException (arquivo em
+            // uso) e a linha se perdia no catch.
+            lock (LogGate)
+            {
+                if (!_logDirOk) { Ensure(); _logDirOk = true; }
+                var info = new FileInfo(LogFile);
+                if (info.Exists && info.Length > LogMaxBytes)
+                    File.Move(LogFile, LogFile + ".1", overwrite: true);
+                File.AppendAllText(LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {msg}{Environment.NewLine}");
+            }
         }
-        catch { /* log nunca derruba o app */ }
+        catch { _logDirOk = false; /* log nunca derruba o app */ }
     }
 }
 

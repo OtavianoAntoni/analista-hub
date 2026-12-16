@@ -147,7 +147,8 @@ public static class ToolStatusService
                 tool.LoadError ?? "o manifesto não pôde ser lido", DateTime.Now);
 
         // PKG-005/PKG-003: o sintoma do antivírus é exatamente este — manifesto no disco, script não.
-        if (!tool.IsDataset && !tool.ScriptExists)
+        // Ferramenta de painel (kind: panel) não declara script: não entra nesta checagem.
+        if (!tool.OpensPanel && !tool.ScriptExists)
             return new ToolStatusSnapshot(ToolHealth.Local, "Script da ferramenta não encontrado",
                 tool.ExpandedScript, DateTime.Now);
 
@@ -170,6 +171,12 @@ public static class ToolStatusService
         // precisa ver e resolver. Dizer "faltando Senha" quando o que venceu foi a credencial inteira
         // mandaria a pessoa digitar a senha de novo sem entender por quê.
         if (CredentialAge.Expired(tool) is { } vencida) return vencida;
+
+        // CFG-007: exigência declarada no manifesto (chave do config.local.json) sem valor nesta
+        // máquina — a ferramenta não abre; a bolinha fica laranja e o clique leva à área que falta.
+        if (ConfigGate.Bloqueia(tool, out var faltando))
+            return new ToolStatusSnapshot(ToolHealth.Local, "Configuração incompleta",
+                ConfigGate.Mensagem(tool, faltando), DateTime.Now);
 
         if (tool.Credentials is not null && tool.Credentials.Fields.Count > 0)
         {
