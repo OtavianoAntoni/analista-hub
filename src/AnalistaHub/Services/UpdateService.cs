@@ -615,6 +615,25 @@ public static class UpdateService
             ? Path.GetDirectoryName(Environment.ProcessPath)!
             : AppContext.BaseDirectory).TrimEnd('\\', '/');
 
+    /// <summary>UPD-013: arquivo-sinal mantido durante a troca de pasta (apply-update.cmd).</summary>
+    public static string LockPath => Path.Combine(AppPaths.UpdateDir, "aplicando.lock");
+
+    /// <summary>
+    /// UPD-013 — há troca de pasta em andamento? Enquanto o sinal existir, o app não pode relançar
+    /// a si mesmo nem abrir instância nova: o processo vivo trava os arquivos da pasta e a cópia
+    /// falha no meio (foi assim que a 2.5.3 deixou a instalação com metade de cada versão).
+    /// Um sinal órfão (script morto) expira em 15 min para não impedir o app de abrir para sempre.
+    /// </summary>
+    public static bool UpdateEmAndamento()
+    {
+        try
+        {
+            if (!File.Exists(LockPath)) return false;
+            return DateTime.Now - File.GetLastWriteTime(LockPath) < TimeSpan.FromMinutes(15);
+        }
+        catch { return false; }
+    }
+
     /// <summary>
     /// Agenda a troca da pasta: grava apply-update.cmd, dispara desanexado e o chamador encerra o app.
     /// O script espera este processo sair, renomeia a pasta atual, move a nova, reabre e — se o app
@@ -651,6 +670,12 @@ public static class UpdateService
             var exe = Path.Combine(install, "AnalistaHub.exe");
             File.WriteAllBytes(script, Encoding.UTF8.GetBytes(BuildApplyScript(pid, payloadDir, install, exe)));
 
+            // UPD-013: marca que há troca de pasta em curso. Enquanto o lock existir, esta instância (ou
+            // outra que abra) NÃO relança o app — o relanço no meio da troca trava os arquivos e o
+            // robocopy falha, deixando a pasta com metade de cada versão (invariável: pasta mista).
+            try { File.WriteAllText(LockPath, $"{pid}|{DateTime.Now:o}|{install}"); }
+            catch (Exception ex) { AppPaths.Log("update: lock da troca não gravado — " + ex.Message); }
+
             var psi = new ProcessStartInfo
             {
                 FileName = "cmd.exe",
@@ -659,7 +684,12 @@ public static class UpdateService
                 CreateNoWindow = true,
                 UseShellExecute = false
             };
-            Process.Start(psi);
+            try { Process.Start(psi); }
+            catch
+            {
+                try { File.Delete(LockPath); } catch { }
+                throw;
+            }
             AppPaths.Log($"update: aplicação agendada (pid={pid}, origem={payloadDir}, destino={install})");
             return true;
         }
@@ -670,6 +700,15 @@ public static class UpdateService
             return false;
         }
     }
+
+    /// <summary>
+    /// UPD-013 (diagnóstico/teste): o apply-update.cmd que seria agendado para este payload e esta
+    /// pasta de instalação, sem agendar nada. Usado por build/test-upd013-apply.py para exercitar a
+    /// troca de pasta num sandbox (o script real só roda contra a instalação de verdade).
+    /// </summary>
+    public static string ScriptForDiagnostico(string payloadDir, string installDir) =>
+        BuildApplyScript(Environment.ProcessId, payloadDir, installDir,
+            Path.Combine(installDir, "AnalistaHub.exe"));
 
     private static string BuildApplyScript(int pid, string payload, string install, string exe)
     {
@@ -686,7 +725,6 @@ public static class UpdateService
             "set \"SYS=%SystemRoot%\\System32\"",
             "set \"TASKLIST=%SYS%\\tasklist.exe\"",
             "set \"FINDSTR=%SYS%\\findstr.exe\"",
-            "set \"ROBOCOPY=%SYS%\\robocopy.exe\"",
             "set \"PING=%SYS%\\PING.EXE\"",
             $"set \"PID={pid}\"",
             $"set \"SRC={Cmd(payload)}\"",
@@ -694,7 +732,9 @@ public static class UpdateService
             $"set \"EXE={Cmd(exe)}\"",
             $"set \"LOG={Cmd(log)}\"",
             $"set \"UPD={Cmd(versionDir)}\"",
+            $"set \"LOCK={Cmd(Path.Combine(AppPaths.UpdateDir, "aplicando.lock"))}\"",
             "echo [%DATE% %TIME%] inicio aplicar atualizacao >> \"%LOG%\"",
+            "echo trocando> \"%LOCK%\"",
             "set /a N=0",
             ":wait",
             "\"%TASKLIST%\" /FI \"PID eq %PID%\" /NH 2>nul | \"%FINDSTR%\" /C:\" %PID% \" >nul",
@@ -704,24 +744,32 @@ public static class UpdateService
             "\"%PING%\" -n 2 127.0.0.1 >nul",
             "goto wait",
             ":swap",
-            "echo [%DATE% %TIME%] processo saiu; trocando pasta >> \"%LOG%\"",
+            "echo [%DATE% %TIME%] processo saiu; tentando trocar a pasta >> \"%LOG%\"",
             "set \"BAK=%DST%.old\"",
-            "set \"MODE=move\"",
+            "set /a N=0",
+            ":trymove",
+            "rem UPD-013: o rename da pasta E o portao. Se algum processo (inclusive uma instancia do app",
+            "rem ressuscitada por atalho/bandeja/vigia) ainda usa arquivo dentro de DST, o move falha e a",
+            "rem gente NAO toca na pasta. Nunca mais espelhar por cima de pasta viva: foi assim que a 2.5.3",
+            "rem deixou a instalacao com metade de cada versao (16/12/2026).",
             "if exist \"%BAK%\" rd /s /q \"%BAK%\" >> \"%LOG%\" 2>&1",
             "move \"%DST%\" \"%BAK%\" >> \"%LOG%\" 2>&1",
-            "if errorlevel 1 goto copyway",
+            "if not errorlevel 1 goto moved",
+            "set /a N+=1",
+            "if %N% GEQ 60 goto busy",
+            "\"%PING%\" -n 2 127.0.0.1 >nul",
+            "goto trymove",
+            ":moved",
             "move \"%SRC%\" \"%DST%\" >> \"%LOG%\" 2>&1",
             "if errorlevel 1 goto rollback",
             "goto launch",
-            ":copyway",
-            "rem pasta em uso por outro processo (diretorio corrente): espelha em vez de renomear",
-            "echo [%DATE% %TIME%] renomear falhou; usando robocopy >> \"%LOG%\"",
-            "set \"MODE=copy\"",
-            "\"%ROBOCOPY%\" \"%DST%\" \"%BAK%\" /E /R:2 /W:1 /NFL /NDL /NJH /NJS >> \"%LOG%\" 2>&1",
-            "if errorlevel 8 goto failed",
-            "\"%ROBOCOPY%\" \"%SRC%\" \"%DST%\" /E /R:2 /W:1 /NFL /NDL /NJH /NJS >> \"%LOG%\" 2>&1",
-            "if errorlevel 8 goto rollback",
+            ":busy",
+            "echo [%DATE% %TIME%] pasta em uso ha 60s - atualizacao NAO aplicada, pasta intacta >> \"%LOG%\"",
+            "if exist \"%LOCK%\" del /q \"%LOCK%\" >> \"%LOG%\" 2>&1",
+            "exit /b 4",
             ":launch",
+            "rem o lock sai ANTES de abrir o app novo (senao ele se recusa a subir)",
+            "if exist \"%LOCK%\" del /q \"%LOCK%\" >> \"%LOG%\" 2>&1",
             "start \"\" /d \"%DST%\" \"%EXE%\"",
             "set /a N=0",
             ":probe",
@@ -740,22 +788,21 @@ public static class UpdateService
             "rd /s /q \"%UPD%\" >> \"%LOG%\" 2>&1",
             "exit /b 0",
             ":rollback",
-            "rem so apaga a pasta nova se der; se houver arquivo travado, NAO insiste",
+            "rem a pasta nova so entra depois do rename: aqui DST normalmente nem existe",
             "if exist \"%DST%\" rd /s /q \"%DST%\" >> \"%LOG%\" 2>&1",
             "if exist \"%DST%\" goto rbfailed",
             "if exist \"%BAK%\" move \"%BAK%\" \"%DST%\" >> \"%LOG%\" 2>&1",
             "if not exist \"%DST%\\AnalistaHub.exe\" goto rbfailed",
+            "if exist \"%LOCK%\" del /q \"%LOCK%\" >> \"%LOG%\" 2>&1",
             "start \"\" /d \"%DST%\" \"%EXE%\"",
             "rd /s /q \"%UPD%\" >> \"%LOG%\" 2>&1",
             "echo [%DATE% %TIME%] revertido >> \"%LOG%\"",
             "exit /b 1",
             ":rbfailed",
+            "if exist \"%LOCK%\" del /q \"%LOCK%\" >> \"%LOG%\" 2>&1",
             "rd /s /q \"%UPD%\" >> \"%LOG%\" 2>&1",
             "echo [%DATE% %TIME%] nao foi possivel reverter; copia antiga em %BAK% >> \"%LOG%\"",
             "exit /b 3",
-            ":failed",
-            "echo [%DATE% %TIME%] falhou ao preparar a troca de pasta >> \"%LOG%\"",
-            "exit /b 2",
             ""
         });
     }

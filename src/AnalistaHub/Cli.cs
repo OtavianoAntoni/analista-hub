@@ -29,7 +29,7 @@ public static class Cli
             or "--try-hotkey" or "--whatsnew" or "--hotkeys" or "--ping" or "--ping-sim" or "--tool-status"
             or "--diagnostico" or "--accent" or "--tool-visibility"
             or "--check-update" or "--download-update" or "--apply-update" or "--update-flow"
-            or "--update-channels" or "--set-channel"
+            or "--update-channels" or "--set-channel" or "--update-script"
             or "--set-rede-path" or "--sign-tools" or "--validate-rede" or "--import-rede" or "--search-sse"
             or "--vsc-scan" or "--vsc-servers" or "--sip-probe";
 
@@ -72,6 +72,7 @@ public static class Cli
                 output.AppendLine("  AnalistaHub.exe --update-channels   mostra o canal efetivo, a origem e a URL de cada provedor");
                 output.AppendLine("  AnalistaHub.exe --set-channel <canal>   troca o canal (main/beta) gravando settings.json e config.local.json");
                 output.AppendLine("  AnalistaHub.exe --apply-update      aplica a atualização preparada e reabre o app");
+                output.AppendLine("  AnalistaHub.exe --update-script     imprime o apply-update.cmd que seria agendado (diagnóstico)");
                 output.AppendLine("  AnalistaHub.exe --vsc-servers \"<texto>\"  valida o texto dos servidores do VSC (uma linha por servidor)");
                 output.AppendLine("  AnalistaHub.exe --sip-probe <host[:porta]> [--timeout ms]  prova de vida do proxy SIP (OPTIONS, read-only)");
                 break;
@@ -1084,6 +1085,20 @@ public static class Cli
                 Environment.Exit(0);
                 return 0;
             }
+
+            case "--update-script":
+            {
+                // UPD-013 (diagnóstico/teste): imprime o apply-update.cmd que seria agendado, sem
+                // agendar nada. É o que deixa o script de troca testável fora da pasta de produção.
+                var payload = args.ElementAtOrDefault(1) ?? "";
+                var install = args.ElementAtOrDefault(2) ?? "";
+                if (payload.Length == 0 || install.Length == 0)
+                    return Fail(output, "uso: --update-script <pasta_do_payload> <pasta_de_instalacao>");
+                output.Append(UpdateService.ScriptForDiagnostico(payload, install));
+                Write(output.ToString());
+                return 0;
+            }
+
         }
 
         Write(output.ToString());

@@ -104,6 +104,16 @@ public partial class App : Application
             return;
         }
 
+        // UPD-013: instância nova não abre no meio da troca de pasta — o processo vivo trava os
+        // arquivos do destino e a cópia sai pela metade (pasta mista). O apply-update.cmd apaga o
+        // sinal antes de abrir o app novo, então ele sobe normalmente.
+        if (UpdateService.UpdateEmAndamento())
+        {
+            AppPaths.Log("atualização sendo aplicada — instância nova não abre (o script reabre o app)");
+            Environment.Exit(0);
+            return;
+        }
+
         // ---- instância única ----
         // Modo de teste (docs/MODO-DE-TESTE.md): nome próprio para mutex e sinal, senão a instância de
         // teste só mandaria "mostre-se" para o HUB do analista e morreria.
@@ -821,6 +831,17 @@ public partial class App : Application
         try { HudController.HideAll(); } catch { }
         try { SsePanelController.HideAll(); } catch { }
         Application.Current.Exit();
+
+        // UPD-013: o Application.Exit() do WinUI pode levar quase um minuto para derrubar o processo
+        // (janela e timers seguram o host — em 16/12/2026 ficou 52 s vivo e ainda ressuscitou uma
+        // instância durante a troca). O script de troca espera este PID sair: 1,5 s depois daqui o
+        // processo termina de qualquer maneira, sem tocar em nada da pasta.
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(1500);
+            AppPaths.Log("update: encerrando o processo para a troca de pasta");
+            Environment.Exit(0);
+        });
     }
 
     private void StartShowSignalWatcher()
@@ -883,6 +904,17 @@ public partial class App : Application
         }
 
         if (alive) return true;
+
+        // UPD-013: se a janela caiu porque o app está sendo trocado na pasta (apply-update.cmd vivo),
+        // NÃO relançar: o processo novo travaria os arquivos do destino e a cópia falharia no meio.
+        // Quem reabre é o próprio script, depois de trocar a pasta.
+        if (UpdateService.UpdateEmAndamento())
+        {
+            AppPaths.Log("janela principal sumiu durante a atualização — saindo sem relançar (o script reabre o app)");
+            ForcedExit = true;
+            try { Application.Current.Exit(); } catch { }
+            return false;
+        }
 
         // Recriar a janela DENTRO deste processo sai em branco: quando a última janela do app é
         // fechada, o WinUI desmonta o host XAML e nada mais renderiza. Comprovado com contagem de
