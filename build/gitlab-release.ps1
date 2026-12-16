@@ -23,6 +23,7 @@ param(
     [string]$Token = $env:GITLAB_TOKEN,
     [string]$Project = 'otavianoantoni/analista-hub',
     [string]$ChannelRepo = 'https://github.com/OtavianoAntoni/analista-hub',
+    [string]$Ref = '',
     [switch]$DryRun
 )
 
@@ -67,7 +68,12 @@ $projetoUrl = [uri]::EscapeDataString($Project)
 $projeto = Invoke-GitLab -Uri "$api/projects/$projetoUrl" -Timeout 120
 Write-Host "[ok] projeto $($projeto.id) — visibilidade $($projeto.visibility)"
 
-$manifestoGh = Invoke-GitLab -Uri "$ChannelRepo/releases/latest/download/latest.json" -Timeout 300
+# O manifesto do GitHub e UTF-8 sem BOM; o Invoke-RestMethod do PowerShell 5.1 decodifica a resposta
+# como Latin-1 quando o Content-Type nao traz charset, e os acentos viravam "CorreÃ§Ã£o" no manifesto
+# do GitLab (visto no v2.5.4). Baixa os bytes e decodifica como UTF-8 na mao.
+$respManifesto = Invoke-WebRequest -Uri "$ChannelRepo/releases/latest/download/latest.json" -UseBasicParsing -TimeoutSec 300
+$textoManifesto = [System.Text.Encoding]::UTF8.GetString($respManifesto.RawContentStream.ToArray())
+$manifestoGh = $textoManifesto | ConvertFrom-Json
 if ($manifestoGh.version.TrimStart('v', 'V') -ne $versao) {
     throw "o canal publica $($manifestoGh.version), nao $versao — publique a versao no GitHub antes de espelhar"
 }
@@ -127,9 +133,28 @@ try {
     }
 
     # ------------------------------------------------------------ 5. release com asset links
+    # A tag `vX.Y.Z` precisa existir no GitLab: se nao existir, cria apontando para -Ref (o commit
+    # do release que o workflow passa) ou, sem -Ref, para a branch main. Sem isso a API responde
+    # {"message":"Ref is not specified"} quando o GitLab nunca viu a tag (aconteceu no v2.5.4).
+    $tagNome = "v$versao"
+    $tagExiste = $true
+    try { Invoke-GitLab -Uri "$api/projects/$($projeto.id)/repository/tags/$tagNome" | Out-Null }
+    catch { $tagExiste = $false }
+    if (-not $tagExiste) {
+        if ($DryRun) {
+            Write-Host "[dry] criaria a tag $tagNome em $(if ($Ref) { $Ref } else { 'main' })"
+        }
+        else {
+            $tagRef = if ($Ref) { $Ref } else { 'main' }
+            $corpoTag = [System.Text.Encoding]::UTF8.GetBytes(([ordered]@{ tag_name = $tagNome; ref = $tagRef } | ConvertTo-Json))
+            Invoke-GitLab -Uri "$api/projects/$($projeto.id)/repository/tags" -Metodo 'POST' -Corpo $corpoTag -ContentType 'application/json' | Out-Null
+            Write-Host "[ok] tag $tagNome criada no GitLab em $tagRef"
+        }
+    }
+
     $corpoRelease = [ordered]@{
         name        = "Analista Hub $versao"
-        tag_name    = "v$versao"
+        tag_name    = $tagNome
         description = $manifesto.notes
         assets      = [ordered]@{
             links = @(

@@ -202,7 +202,7 @@ jobs:
             Write-Host '::warning::GITLAB_TOKEN ausente - espelho do canal main pulado'
             exit 0
           }
-          ./build/gitlab-release.ps1 -Version '${{ steps.v.outputs.version }}'
+          ./build/gitlab-release.ps1 -Version '${{ steps.v.outputs.version }}' -Ref '${{ github.sha }}'
 
       # Canal beta: o app le /-/raw/beta/latest.json, entao o que importa e o arquivo na branch beta
       # do GitLab. (O beta e canal de teste: o pacote continua no release do GitHub.)

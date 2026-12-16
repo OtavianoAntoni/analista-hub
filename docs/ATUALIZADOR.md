@@ -118,10 +118,11 @@ tag v2.5.5          → release no GitHub (primário) → job "Espelhar no GitLa
 tag v2.5.6-beta.1   → pré-release no GitHub        → job "Espelhar manifesto do canal beta"
 ```
 
-- **main:** o job roda `build/gitlab-release.ps1 -Version <x.y.z>`: baixa o zip do release do
-  GitHub, confere o `sha256` contra o manifesto, sobe zip + `latest.json` (com a `url` apontando para
-  o permalink do GitLab) no *generic package registry*, cria o release com *direct asset links* e
-  verifica o permalink.
+- **main:** o job roda `build/gitlab-release.ps1 -Version <x.y.z> -Ref <commit>`: baixa o zip do
+  release do GitHub, confere o `sha256` contra o manifesto, sobe zip + `latest.json` (com a `url`
+  apontando para o permalink do GitLab) no *generic package registry*, cria a tag no GitLab se ela
+  ainda não existir (apontando para `-Ref`; no CI é o commit da tag), cria o release com *direct
+  asset links* e verifica o permalink.
 - **beta:** grava `latest.json` na branch `beta` do GitLab (é de lá que o app lê
   `/-/raw/beta/latest.json`); o pacote do beta continua no release do GitHub.
 - **Sem o segredo** o release principal **não falha**: o job só avisa
