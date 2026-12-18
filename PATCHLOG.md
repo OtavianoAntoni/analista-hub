@@ -3,7 +3,7 @@
 > Formato: o resumo conta o que mudou para quem usa; o detalhamento fica separado por
 > **Adicionados**, **Corrigido** e **Removidos**. Cada item diz como foi verificado.
 
-## 2.5.6-beta.2 — 18/12/2026
+## 2.5.6-beta.3 — 18/12/2026
 
 **Resumo.** Ferramenta nova **Curvas OTDR** (`otdr`, `kind: "panel"`, OTDR-001/002), no mesmo molde
 do VSC Log Monitor: janela própria que lê curvas `.sor` (Bellcore 1.0/2.0) e contêineres `.msor`
@@ -172,6 +172,15 @@ powershell -File build\uia-dump.ps1 -Flags '--page','home'    # dot do vsc-log a
   `${VERSIONNUM}`). `PatchNotes.Secao` casa primeiro o cabeçalho idêntico (com sufixo) e depois o
   número-base. Prova: `--version` do build Debug → `2.5.6-beta.1`; instalada `2.5.6-beta.1` ×
   manifesto `2.5.6-beta.2` → `atualizacao: true`.
+
+### Corrigido (2.5.6-beta.3 — nome da versão com sufixo na tela, na pasta de download e no aviso)
+
+- **`UpdateService.Normalize` descartava o sufixo no rótulo.** A comparação já era SemVer, mas o
+  `LatestVersion` publicado na tela (e usado na pasta `update\<versão>` e no arquivo que guarda o
+  aviso já mostrado) era normalizado para 3 partes: duas betas do mesmo número apareciam como a
+  mesma "2.5.6". Agora `Rotulo` mantém o sufixo (`2.5.6-beta.3`) e `Normalize` ficou só para as
+  comparações por número-base. Prova: instalada `2.5.6-beta.2` × manifesto `2.5.6-beta.3` →
+  `atualizacao: true`, `ultima: 2.5.6-beta.3`.
 
 ## 2.5.4 — 16/12/2026
 

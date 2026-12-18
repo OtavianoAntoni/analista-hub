@@ -392,7 +392,7 @@ public static class UpdateService
             if (manifest is null || string.IsNullOrWhiteSpace(manifest.Version))
                 return (null, $"manifesto inválido em {feed} (sem campo \"version\")");
 
-            var latest = Normalize(manifest.Version);
+            var latest = Rotulo(manifest.Version);
             var comparacao = CompareVersions(manifest.Version, current);
 
             // Pré-release só vale no canal que a publica (beta/rc); no main ela esconderia a estável.
@@ -466,7 +466,7 @@ public static class UpdateService
         CancellationToken ct = default, Action<string>? onStage = null)
     {
         var asset = check.Asset ?? throw new InvalidOperationException("Nenhum pacote para baixar.");
-        var version = Normalize(check.LatestVersion ?? "");
+        var version = Rotulo(check.LatestVersion ?? "");
         var versionDir = Path.Combine(AppPaths.UpdateDir, version);
         var zipPath = Path.Combine(versionDir, "package.zip");
         var payloadDir = Path.Combine(versionDir, "payload");
@@ -937,6 +937,18 @@ public static class UpdateService
     {
         using var stream = File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Rótulo da versão para tela, pasta de download e aviso: tira só o "v" inicial e espaços e
+    /// <b>mantém o sufixo de pré-release</b> (2.5.6-beta.2). Normalize continua existindo para as
+    /// comparações por número-base (seção de changelog, verificação pós-atualização).
+    /// </summary>
+    public static string Rotulo(string version)
+    {
+        var v = (version ?? "").Trim();
+        if (v.StartsWith('v') || v.StartsWith('V')) v = v[1..];
+        return v;
     }
 
     public static string Normalize(string version)
