@@ -39,12 +39,30 @@ Propriedades medidas no alvo (protótipo em `vsc-recon/vsc_scan.py`, validado em
 | Área | Conteúdo |
 |---|---|
 | Cabeçalho | **só** o subtítulo e, à direita, **estado** (bolinha + o que está acontecendo), o **arquivo** em uso e, depois de uma consulta, o **estado do proxy SIP da região** (`Proxy: OK (SP, 134 ms)`) — sem ícone e sem o nome da janela (VSC-002). O título do Windows (barra de tarefas e Alt+Tab) é **`VSC Log Monitor`**, com o ícone do HUB (VSC-003) |
-| Controles | **Número (DID)**, origem do teste (opcional), **janela** (5/15/30/60 min), **Consultar**, **Escutar**, chips `automática` / `todos` / um por servidor — **cada chip de servidor tem o ponto de status** (verde respondeu · vermelho falhou · cinza ainda não consultado) |
+| Controles | **Número (DID)**, origem do teste (opcional), **janela** (5/15/30/60 min), **Consultar**, **Escutar**, um chip por servidor — **cada chip tem o ponto de status** (verde respondeu · vermelho falhou · cinza ainda não consultado), renovado **a cada 5 s** com a janela aberta (VSC-004; exceção consciente ao "sem polling recorrente" do UI-006). Sem chip marcado, o servidor é escolhido **pelo DDD**; clicar num ou mais chips força aqueles servidores (clique é toggle). Os botões `automática` e `todos` saíram (VSC-004/VSC-008) |
 | Lista (esquerda) | uma linha por tentativa: hora, VSC, código final (verde/amarelo/vermelho), id curto, nº de rotas e linhas, marca **novo** quando veio da escuta |
-| Detalhe (direita) | origem e pedido, rotas na tabela e portabilidade, **rotas tentadas na ordem** com o código SIP (e a marca `CAUSA`), portas de áudio do relay, **CDR** e **veredito** |
+| Detalhe (direita) | origem e pedido, **portabilidade** e nº de linhas de log, a lista de rotas tentadas (sem rótulo nem contador — VSC-009) com o código SIP (e a marca `CAUSA`), portas de áudio do relay, **CDR** e **veredito** |
 | Ações | **ver N linhas cruas** (o log bruto da sessão) e **copiar evidência** (recorte pronto para o ticket) |
 
 Vereditos: `ATENDIDA (200) · Ns tarifados` · `FALHA 603 — Decline (recusada)` (com `N rotas recusaram` quando há mais de uma) · `SEM RESPOSTA SIP — disconnect N` · `INCOMPLETA — sessão ainda aberta` · `REGISTRO OK/COM FALHA — <motivo>`.
+
+### 3.1 Escolha de servidor e limite da escuta (VSC-004 · VSC-005)
+
+- **Automático por DDD**: por padrão o analista não escolhe nada. O número informado tem o DDD
+  comparado com o mapa `DDDs` de cada linha da frota (Configurações → Servidores do VSC); o
+  aparelho que atende aquele DDD é o consultado. DDD fora do mapa = consulta em **todos**.
+- **Forçar servidor**: clicar num chip de servidor marca aquele aparelho para a consulta (o clique
+  é *toggle*: dá para marcar mais de um). Chip marcado manda; nenhum chip marcado volta ao
+  automático por DDD. Os antigos botões `automática` e `todos` não existem mais.
+- **Escutar** (`VSC-004`): liga a leitura contínua do log e mira **só** o servidor do DDD do número
+  (o chip dele fica marcado). O laço consulta a cada 2 s.
+- **Limite de 2 h** (`VSC-005`): cada sessão de escuta tem teto configurável em
+  `settings.json` → `VscListenMaxHours` (padrão **2**; `0` desliga o teto). Ao completar, a escuta
+  para sozinha, o log registra `escuta encerrada pelo teto de N h` e aparece o aviso **Escuta
+  encerrada — Limite de N h atingido**. Ligar o Escutar de novo começa uma sessão nova.
+- **Comunicação a cada 5 s** (`VSC-004`): com o painel aberto, cada servidor é sondado por HTTP
+  (`VscLog.StateAsync`, timeout de 3 s, uma rodada por vez) e o ponto do chip é repintado. É uma
+  exceção consciente ao "sem polling recorrente" do UI-006 — só roda com o painel visível.
 
 ## 4. Configuração: os servidores ficam na máquina, nunca no repositório
 

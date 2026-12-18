@@ -122,6 +122,10 @@ public sealed partial class VscLogWindow : Window
     private readonly List<ToggleButton> _fleetChips = new();
 
     private DispatcherTimer? _timer;
+    private DispatcherTimer? _sondaTimer;   // VSC-004: comunicação com os servidores a cada 5 s
+    private bool _sondando;                 // uma rodada de sonda por vez
+    private readonly Dictionary<string, bool> _ultimoPonto = new(StringComparer.OrdinalIgnoreCase);
+    private DateTime _escutaDesde;          // VSC-005: início da sessão de escuta (limite em horas)
     private CancellationTokenSource? _cts;
     private bool _busy;
     private bool _live;
@@ -131,9 +135,6 @@ public sealed partial class VscLogWindow : Window
     /// <summary>Ponto de status de cada servidor (um por aparelho, no chip da frota).</summary>
     private readonly Dictionary<string, Microsoft.UI.Xaml.Shapes.Ellipse> _dots =
         new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Chip "automática": roteia o número pelo DDD (VSC-005).</summary>
-    private ToggleButton? _autoChip;
 
     /// <summary>
     /// Resultado da última sonda de proxy, uma por aparelho da rota (VSC-006). Alimenta a linha do
@@ -200,6 +201,7 @@ public sealed partial class VscLogWindow : Window
         Closed += (_, _) =>
         {
             StopListening(keepStatus: false);
+            PararSondaPeriodica();
             _cts?.Cancel();
         };
 
@@ -208,45 +210,20 @@ public sealed partial class VscLogWindow : Window
 
     // ------------------------------------------------------------------ frota
 
-    /// <summary>Chips "automática"/"todas" + um por servidor, montados a partir da configuração da máquina.</summary>
+    /// <summary>
+    /// Um chip por servidor, montados a partir da configuração da máquina (VSC-004). Sem os botões
+    /// "automática" e "todos": sem chip marcado a ferramenta escolhe pelo DDD; marcar um ou mais
+    /// chips força aqueles servidores (é toggle, dá para marcar vários).
+    /// </summary>
     private void BuildFleetChips()
     {
         FleetChips.Children.Clear();
         _fleetChips.Clear();
         _dots.Clear();
+        _ultimoPonto.Clear();
 
         var fleet = VscLog.Fleet();
         if (fleet.Count == 0) return;
-
-        // VSC-005: por padrão a ferramenta escolhe o aparelho pelo DDD do número (um servidor em vez de
-        // três). Os chips por servidor são a escolha manual, para quando o DDD não ajuda.
-        var auto = new ToggleButton
-        {
-            Content = "automática",
-            IsChecked = true,
-            FontSize = 11,
-            Padding = new Thickness(10, 4, 10, 4)
-        };
-        ToolTipService.SetToolTip(auto, "Escolhe o servidor pelo DDD do número");
-        auto.Checked += (_, _) => { foreach (var chip in _fleetChips) chip.IsChecked = false; };
-        _autoChip = auto;
-
-        var todos = new ToggleButton
-        {
-            Content = "todos",
-            IsChecked = false,
-            FontSize = 11,
-            Padding = new Thickness(10, 4, 10, 4)
-        };
-        ToolTipService.SetToolTip(todos, "Consulta todos os servidores");
-        todos.Checked += (_, _) =>
-        {
-            auto.IsChecked = false;
-            foreach (var chip in _fleetChips) chip.IsChecked = false;
-        };
-
-        FleetChips.Children.Add(auto);
-        FleetChips.Children.Add(todos);
 
         foreach (var host in fleet)
         {
@@ -274,15 +251,10 @@ public sealed partial class VscLogWindow : Window
             };
             ToolTipService.SetToolTip(chip, host.Label + " · " +
                 (host.DddList.Length > 0 ? "DDDs " + string.Join(",", host.DddList) : "sem DDDs informados") +
-                " · teto " + host.EffectiveCap + " min");
+                " · teto " + host.EffectiveCap + " min" + "\nclique para forçar este servidor (clique de novo para voltar ao automático)");
 
-            chip.Checked += (_, _) =>
-            {
-                auto.IsChecked = false;
-                todos.IsChecked = false;
-                foreach (var outro in _fleetChips) if (!ReferenceEquals(outro, chip)) outro.IsChecked = false;
-                if (_live) RestartCursors();
-            };
+            // VSC-004: o clique alterna (não é radio) — vários servidores podem ser forçados juntos
+            chip.Checked += (_, _) => { if (_live) RestartCursors(); };
             chip.Unchecked += (_, _) => { if (_live) RestartCursors(); };
             _fleetChips.Add(chip);
             FleetChips.Children.Add(chip);
@@ -302,31 +274,61 @@ public sealed partial class VscLogWindow : Window
     }
 
     /// <summary>
-    /// Sonda cada servidor ao abrir (uma requisição por aparelho, em paralelo): é o que dá sentido aos
-    /// pontos de status antes da primeira consulta. Falha não interrompe nada — só pinta o ponto.
+    /// Sonda cada servidor (uma requisição HTTP por aparelho, em paralelo) e pinta o ponto de status.
+    /// VSC-004: repetida a cada 5 s **com a janela aberta** — exceção consciente ao "sem polling
+    /// recorrente" do UI-006; timeout de 3 s por servidor e uma rodada por vez.
     /// </summary>
     private async Task ProbeFleetAsync()
     {
+        if (_sondando) return;
         var fleet = VscLog.Fleet();
         if (fleet.Count == 0) return;
 
-        var tarefas = fleet.Select(async host =>
+        _sondando = true;
+        try
         {
-            try
+            var tarefas = fleet.Select(async host =>
             {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-                var (arquivo, tip) = await VscLog.StateAsync(host, cts.Token);
-                var ok = arquivo.Length > 0 && tip > 0;
+                bool ok;
+                try
+                {
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                    var (arquivo, tip) = await VscLog.StateAsync(host, cts.Token);
+                    ok = arquivo.Length > 0 && tip > 0;
+                }
+                catch (Exception ex)
+                {
+                    ok = false;
+                    // a sonda repete a cada 5 s: o log só registra quando o estado MUDA
+                    if (_ultimoPonto.TryGetValue(host.Label, out var antes) && antes == false) return;
+                    AppPaths.Log("VscLog: sonda de " + host.Label + " falhou — " + ex.Message);
+                }
+                if (_ultimoPonto.TryGetValue(host.Label, out var anterior) && anterior == ok) return;
+                _ultimoPonto[host.Label] = ok;
                 DispatcherQueue.TryEnqueue(() => SetDot(host.Label, ok));
-            }
-            catch (Exception ex)
-            {
-                AppPaths.Log("VscLog: sonda de " + host.Label + " falhou — " + ex.Message);
-                DispatcherQueue.TryEnqueue(() => SetDot(host.Label, false));
-            }
-        });
+            });
 
-        await Task.WhenAll(tarefas);
+            await Task.WhenAll(tarefas);
+        }
+        finally { _sondando = false; }
+    }
+
+    /// <summary>VSC-004: a sonda de comunicação roda a cada 5 s enquanto o painel está na tela.</summary>
+    private void IniciarSondaPeriodica()
+    {
+        _sondaTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _sondaTimer.Tick -= OnSondaTick;
+        _sondaTimer.Tick += OnSondaTick;
+        _sondaTimer.Start();
+        _ = ProbeFleetAsync();
+    }
+
+    private void PararSondaPeriodica() => _sondaTimer?.Stop();
+
+    private void OnSondaTick(object? sender, object e)
+    {
+        if (!Visible) return;
+        _ = ProbeFleetAsync();
     }
 
     /// <summary>Quem consultar: pelo DDD (padrão) ou a escolha manual dos chips.</summary>
@@ -453,9 +455,8 @@ public sealed partial class VscLogWindow : Window
             NumberBox.Focus(FocusState.Programmatic);
         }
 
-        // os pontos de status valem desde a abertura: uma requisição por aparelho, em paralelo
-        if (_dots.Count > 0 && _dots.Values.All(d => d.Fill is SolidColorBrush b && b.Color.Equals(UiKit.Unknown)))
-            _ = ProbeFleetAsync();
+        // VSC-004: os pontos de status valem desde a abertura e são renovados a cada 5 s
+        IniciarSondaPeriodica();
 
         if (_pendingQuery)
         {
@@ -482,6 +483,7 @@ public sealed partial class VscLogWindow : Window
     public void HidePanel()
     {
         StopListening(keepStatus: false);
+        PararSondaPeriodica();
         _cts?.Cancel();
         try { AppWindow.Hide(); } catch (Exception ex) { AppPaths.Log("VscLog.HidePanel: " + ex.Message); }
     }
@@ -679,11 +681,22 @@ public sealed partial class VscLogWindow : Window
             return;
         }
 
+        // VSC-004: escutar mira SÓ o servidor do DDD do número — marca o chip dele (com DDD fora do
+        // mapa, RouteByDdd devolve a frota inteira e os chips ficam como estão)
+        var rota = VscLog.RouteByDdd(number, VscLog.Fleet());
+        if (rota.Ddd is not null)
+        {
+            var donos = rota.Hosts.Select(h => h.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var chip in _fleetChips)
+                chip.IsChecked = donos.Contains((string)chip.Tag!);
+        }
+
         var fleet = SelectedFleet();
         if (fleet.Count == 0) { ListenToggle.IsChecked = false; SetStatus("Frota do VSC não configurada."); return; }
 
         RestartCursors();
         _live = true;
+        _escutaDesde = DateTime.Now;   // VSC-005: o teto conta desta sessão de escuta
         _timer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _timer.Tick -= OnTick;
         _timer.Tick += OnTick;
@@ -691,7 +704,24 @@ public sealed partial class VscLogWindow : Window
 
         LiveDot.Fill = new SolidColorBrush(UiKit.Ok);
         SetStatus($"escutando {string.Join(" + ", fleet.Select(h => h.Label))} pelo número {number}…");
-        AppPaths.Log($"VscLog: escuta iniciada ({string.Join(",", fleet.Select(h => h.Label))}) para {number}");
+        AppPaths.Log($"VscLog: escuta iniciada ({string.Join(",", fleet.Select(h => h.Label))}) para {number} ({rota.Note})");
+    }
+
+    /// <summary>
+    /// VSC-005: a sessão de "Escutar" completou o teto. Desliga a escuta (o Unchecked do ToggleButton
+    /// passa por StopListening), registra no log e avisa. Reiniciar é só ligar de novo.
+    /// </summary>
+    private void EncerrarEscutaPorTeto(double horas)
+    {
+        var texto = horas >= 1
+            ? (horas == Math.Floor(horas) ? $"{horas:0} h" : $"{horas:0.#} h")
+            : $"{Math.Round(horas * 60):0} min";
+        AppPaths.Log($"VscLog: escuta encerrada pelo teto de {texto}");
+        try { ToastController.ShowMessage("Escuta encerrada", $"Limite de {texto} atingido", "VSC Log Monitor"); }
+        catch (Exception ex) { AppPaths.Log("VscLog.EncerrarEscutaPorTeto (aviso): " + ex.Message); }
+        SetStatus($"escuta encerrada pelo teto de {texto}");
+        ListenToggle.IsChecked = false;
+        if (_live) StopListening(keepStatus: true);
     }
 
     private void RestartCursors()
@@ -719,6 +749,14 @@ public sealed partial class VscLogWindow : Window
     private async void OnTick(object? sender, object e)
     {
         if (_busy || !_live || _cursors.Count == 0) return;
+
+        // VSC-005: teto da sessão de "Escutar" (padrão 2 h, configurável em VscListenMaxHours; 0 = sem teto)
+        var teto = SettingsService.Current.VscListenMaxHours;
+        if (teto > 0 && DateTime.Now - _escutaDesde >= TimeSpan.FromHours(teto))
+        {
+            EncerrarEscutaPorTeto(teto);
+            return;
+        }
 
         var terms = VscLog.Terms((NumberBox.Text ?? "").Trim(), (OriginBox.Text ?? "").Trim());
         if (terms.Count == 0) return;
@@ -803,14 +841,14 @@ public sealed partial class VscLogWindow : Window
             : $"{fromTo.Value.OriginNumber} ({fromTo.Value.OriginIp})";
         RequestText.Text = fromTo?.Requested ?? session.Id;
 
-        var (routesTable, portDb, portValue, portReturn) = session.Info();
+        var (_, portDb, portValue, portReturn) = session.Info();
         var portability = portDb is null
             ? "nenhuma"
             : (portReturn.Count > 0 ? string.Join(", ", portReturn) : "sem retorno") +
               (portValue is null ? "" : $" (consulta {portValue})");
 
-        FactsText.Text = $"{routesTable} rotas na tabela · portabilidade: {portability} · " +
-                         $"{session.Records.Count} linhas de log · sessão em {session.Vsc}";
+        // VSC-009: saiu o contador "N Rotas, x linhas" — a lista de rotas é a própria resposta
+        FactsText.Text = $"portabilidade: {portability} · {session.Records.Count} linhas de log · sessão em {session.Vsc}";
 
         var attempts = session.Attempts();
         var cause = session.Cause().Code;

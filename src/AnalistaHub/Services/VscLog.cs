@@ -623,10 +623,10 @@ public static partial class VscLog
         if (fromTo is not null)
             sb.AppendLine($"origem {fromTo.Value.OriginNumber} ({fromTo.Value.OriginIp}) → pedido {fromTo.Value.Requested}");
 
-        var (routesTable, _, _, portReturn) = session.Info();
-        if (routesTable > 0)
-            sb.AppendLine($"{routesTable} rotas na tabela" +
-                          (portReturn.Count > 0 ? $" · portabilidade {string.Join(", ", portReturn)}" : ""));
+        // VSC-009: o contador "N rotas na tabela" saiu também da evidência; fica só a portabilidade
+        var (_, _, _, portReturn) = session.Info();
+        if (portReturn.Count > 0)
+            sb.AppendLine($"portabilidade {string.Join(", ", portReturn)}");
 
         var cause = session.Cause().Code;
         var attempts = session.Attempts();

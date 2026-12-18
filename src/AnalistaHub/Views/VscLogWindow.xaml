@@ -187,9 +187,8 @@
                         <TextBlock x:Name="FactsText" FontSize="11.5" TextWrapping="Wrap"
                                    Foreground="{ThemeResource HubDimText}" />
 
+                        <!-- VSC-009: o rótulo "ROTAS TENTADAS (NA ORDEM)" saiu; a lista é a própria ordem -->
                         <StackPanel Spacing="4">
-                            <TextBlock Text="ROTAS TENTADAS (NA ORDEM)" FontSize="9.5" CharacterSpacing="70"
-                                       Foreground="{ThemeResource HubDimText}" />
                             <ItemsControl x:Name="RoutesList">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>

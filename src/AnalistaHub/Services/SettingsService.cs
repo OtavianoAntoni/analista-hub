@@ -110,6 +110,13 @@ public sealed class AppSettings
     /// <summary>Última pasta aberta no painel OTDR.</summary>
     public string OtdrLastFolder { get; set; } = "";
 
+    // ---- VSC Log Monitor (VSC-005) ----
+    /// <summary>
+    /// Teto, em horas, de uma sessão de "Escutar" no VSC Log Monitor (VSC-005). Ao completar, a
+    /// escuta para sozinha e avisa. 0 = sem limite.
+    /// </summary>
+    public double VscListenMaxHours { get; set; } = 2;
+
     // ---- atualizações ----
     /// <summary>Procurar atualização sozinho, no máximo uma vez por dia.</summary>
     public bool AutoCheckUpdates { get; set; } = true;
