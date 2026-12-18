@@ -88,7 +88,7 @@ if ([string]::IsNullOrWhiteSpace($Notes))
             {
                 if ($dentro) { break }
                 $cab = $Matches[1]
-                if ($cab -eq $version -or $version.StartsWith($cab + '.') -or $cab.StartsWith($version + '.'))
+                if ($cab -eq $version -or $version.StartsWith($cab + '.') -or $cab.StartsWith($version + '.') -or $cab.StartsWith($version + '-'))
                 {
                     $dentro = $true
                     continue
