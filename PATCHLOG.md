@@ -59,6 +59,107 @@ captura, aviso "1 sem leitura (ver Avisos)", 8 eventos marcados no traço, fim d
 - Conferir com o STV: hora (UTC × gravada), comprimento/distância dos eventos e checksum por modelo.
 - `.msor` real (contêiner JDSU); hoje só sintético.
 
+### Segunda parte do lote — 18/12/2026 (mesma versão 2.5.5-beta.1)
+
+**Resumo.** O `otdr` entrou no uso real e os pedidos do patch de 18/12 foram atendidos: arrasto do
+Explorer consertado de verdade, diálogo único de abrir, traço com zoom/cursor, leitor padrão de
+`.sor`, checagem rápida de 48 h; `vsc-log` sem os botões "automática"/"todos", com sonda de 5 s,
+teto de 2 h na escuta e sem a bolinha do cabeçalho; ponto do VSC no Início somando a frota; menu
+lateral reordenável pela alça.
+
+### Corrigido
+
+- **OTDR-001 / VSC-003 — título e ícone da janela do SO.** As janelas passam a se chamar **`Curvas
+  OTDR`** e **`VSC Log Monitor`** (sem o prefixo "Analista Hub —"), com o ícone do HUB em barra de
+  título, Alt+Tab e barra de tarefas. `UiKit.ApplyWindowIdentity` (um lugar só para as duas); o
+  sufixo ` (teste)` continua em `ANALISTAHUB_TESTE=1`. Cabeçalho interno das janelas não mudou
+  (VSC-002 preservado). Prova: `win-identity-check.py` → `WM_GETICON big/small != 0`,
+  `evidence/2.5.5-beta-1/otdr001-titulo.png` e `vsc003-titulo.png`.
+- **OTDR-002 — arrastar arquivo do Explorer não fazia nada.** Causa raiz no log de 16/12 e 18/12:
+  `UNHANDLED: COMException 0x80040064 (DV_E_FORMATETC)` em
+  `DataPackageView.GetStorageItemsAsync` (o `Drop` do WinUI). Correção: `Services/FileDrop.cs`
+  registra um **`IDropTarget` OLE** na janela **e nos filhos do WinUI** (bridge/input site) e lê
+  `CF_HDROP` com `DragQueryFile`; `WM_DROPFILES` (`DragAcceptFiles`) ficou como reserva; o
+  `RootGrid` perdeu o `AllowDrop`. `DragEnter/DragOver` respondem `DROPEFFECT_COPY` (cursor de
+  cópia) e o arrasto destaca a área (`DropHint`, "Solte para abrir as curvas"). Provas: flag
+  `--otdr-drop` (`FileDrop: 1 caminho(s) … por WM_DROPFILES` → `Otdr: 1 arquivo(s), 1 curva(s)`) e
+  arrasto real do dono ("cursor de cópia + destaque OK dentro da janela");
+  `evidence/2.5.5-beta-1/otdr002-drop-uia.txt`.
+- **OTDR-003 — um botão só para abrir.** `SplitButton` **Abrir…** (ação = arquivos `.sor`/`.msor`;
+  seta = **Escolher pasta…**). O WinRT não tem seletor misto arquivo+pasta — decisão registrada.
+- **OTDR-004 / OTDR-005 — topo da janela limpo.** Saíram a descrição fixa e o indicador de estado
+  (`StateDot`/`StatusText`). O que precisa ficar visível mora na linha da tabela, na aba **Avisos** e
+  no texto do estado vazio; o resto vai para o log (`RegistrarAviso`).
+- **OTDR-007 — traço com zoom e cursor.** Título "TRAÇO" removido; roda do mouse aproxima/afasta
+  (fator 1,25× por clique, limites 1×…20×, ancorado no km sob o cursor), pan com o botão do meio,
+  teclado `+`/`-`/`Home`; linha pontilhada vertical no X do mouse e **um círculo de 4 px por curva**
+  selecionada, na cor de destaque do Windows (`AccentTheme.CorDoSistema`, ajustada por contraste AA
+  quando preciso — UI-006), só dentro do gráfico e com curva selecionada, somindo ao sair. O traço
+  só redesenha a faixa visível. Confirmado pelo dono em tela.
+- **VSC-004 / VSC-008 — seleção de servidor.** Saíram os chips `automática` e `todos`; o clique num
+  chip de servidor agora é **toggle** (dá para forçar vários) e, sem chip marcado, a escolha volta ao
+  **DDD** (`RouteByDdd`). **Escutar** mira só o servidor do DDD do número. Estado de comunicação dos
+  servidores renovado **a cada 5 s** com o painel aberto (HTTP `StateAsync`, timeout 3 s, uma rodada
+  por vez, log só na mudança de estado) — exceção registrada ao "sem polling recorrente" do UI-006.
+- **VSC-005 — teto de 2 h na escuta.** Sessão de "Escutar" encerra sozinha ao completar
+  `VscListenMaxHours` (padrão 2 h; 0 desliga), com aviso `Escuta encerrada — Limite de N h atingido`
+  e registro `VscLog: escuta encerrada pelo teto de N h`; ligar de novo começa outra sessão. Prova
+  com teto de 0,0003 h no perfil de teste: `escuta encerrada pelo teto` 2 s depois do início.
+- **VSC-009 — textos de rotas.** Saíram `ROTAS TENTADAS (NA ORDEM)` e o contador `N rotas na
+  tabela` (tela e evidência copiada); fica a portabilidade e o nº de linhas de log.
+- **VSC-007 — bolinha cinza do cabeçalho.** Era a `LiveDot` abaixo do X; removida. A escuta continua
+  indicada no texto de estado e no Toggle aceso. `evidence/2.5.5-beta-1/vsc007-sem-bolinha.png`.
+- **HOME-004 — ponto do `vsc-log` no Início.** Agrega a frota: **verde** todos responderam,
+  **laranja** (`ToolHealth.Partial`, mesmo token do estado parcial) algum não respondeu, **vermelho**
+  nenhum (com um servidor só, vermelho), **cinza "Sem config"** com a frota vazia; desativada no menu
+  lateral vale `OFF > config incompleta > OK` (CFG-008). A mesma sonda alimenta o painel (5 s) e o
+  card (60 s com o Início aberto, só com a página aberta); `VscLog.PublicarDisponibilidade` repinta o
+  card na hora.
+- **HOME-003 — reordenar ferramentas.** Alça `⋮⋮` no item do menu lateral (decisão do dono);
+  arrastar reordena, Início e Configurações ficam fixos nas pontas, ferramenta OFF mantém posição e
+  pode ser arrastada. Ordem em `config.local.json` → `hub.tools.ordem` (IDs separados por `;`), sem
+  alternativa por teclado (decisão registrada). A busca rápida usa a ordem gravada como desempate e
+  na consulta vazia. Prova: ordem `otdr;vsc-log;mac-vendor;mkt-serial;consulta-sse` refletida no menu
+  (UIA).
+- **OTDR-006 — leitor padrão de `.sor`.** `Services/FileAssociation.cs`: candidato em HKCU
+  (`Software\Classes\.sor\OpenWithProgids`, ProgId `AnalistaHub.sor` com
+  `shell\open\command = "<pasta>\AnalistaHub.exe" "%1"`, `Applications\AnalistaHub.exe`), reescrito a
+  cada abertura do HUB (o update troca a pasta — UPD-013) e **nunca** em modo de teste; botão
+  **Tornar padrão no Windows…** chama `IApplicationAssociationRegistrationUI::LaunchAdvancedAssociationUI`
+  (o Windows 8+ não aceita `UserChoice` por registro; fallback `ms-settings:defaultapps`); banner
+  discreto na janela do OTDR com **Ativar** / **Agora não** (silencia só a sessão); toggle na seção
+  **Leitor padrão** da página da ferramenta; desinstalador apaga as entradas
+  (`AnalistaHub.nsi`). Provas: `--sor-assoc registrar/status/remover` + `reg query`; o
+  `remover` apaga ProgId e Applications.
+- **OTDR-008 — checagem rápida de 48 h.** Janela `Views/OtdrQuickCheck`: horário do DTS em destaque
+  (**verde** ≤ 48 h contra o relógio do computador, **vermelho** acima), nome do arquivo como
+  subtítulo, botão **abrir OTDR** sem cor de destaque (exceção explícita ao UI-006), linha "baseado
+  no relógio do computador". Abre também por `--otdr-check` e pelo **argumento posicional**
+  (`AnalistaHub.exe "<arquivo>.sor"`, o caminho do duplo clique no Explorer). Provas: curva de
+  1 h → `verde 18/12/2026 09:27:46`; curva real de 15/12 → `vermelho 15/12/2026 16:00:40`.
+
+### Verificação (18/12/2026)
+
+```
+dotnet build src\AnalistaHub\AnalistaHub.csproj -c Debug     # 0 erros
+AnalistaHub.exe --check-tools                                # ok, 5 ferramentas
+AnalistaHub.exe --sor-assoc registrar|status|remover         # candidato true/false + reg query
+AnalistaHub.exe --otdr-check <curve>                         # log: verde/vermelho por curva
+powershell -File build\uia-dump.ps1 -Flags '--page','home'    # dot do vsc-log agrega a frota
+```
+
+### Não testado / limitações (declarado)
+
+- `OTDR-006`: `Tornar padrão no Windows…` e o duplo clique real no Explorer dependem de confirmação
+  do usuário na tela do Windows; o registro e o comando gravados foram conferidos por `reg query`.
+- `HOME-004`: o estado laranja ("algum servidor fora") não teve servidor real para simular; a regra
+  foi exercitada em vermelho (1 servidor fora) e "Sem config" (frota vazia).
+- `VSC-010`: a linha do proxy (`Proxy: OK (SP, 134 ms)`) já é desenhada imediatamente abaixo do
+  campo do arquivo em uso desde o VSC-006 (2.5.2) — nada foi movido; conferir em tela com servidor
+  respondendo.
+- Captura por `PrintWindow` sai branca em monitor 125% com a janela fora da tela (limitação
+  conhecida, ver `uia-dump.ps1`); as provas dessa rodada usam UIA + log.
+
 ## 2.5.4 — 16/12/2026
 
 **Resumo.** Correção da troca de pasta do atualizador (**UPD-013**). Numa instalação em uso a troca

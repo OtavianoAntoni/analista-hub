@@ -15,6 +15,27 @@
   parâmetros. **Filtrar** procura em todas as colunas visíveis e **Copiar tabela** leva as colunas
   visíveis para o Excel. Se o equipamento gravar a hora local no arquivo, troque em **Hora** para
   "Como gravada no OTDR".
+- **Checagem rápida de 48 h**: duplo clique num `.sor` no Explorer abre uma janela pequena com o
+  horário da curva em destaque — **verde** se foi medido nas últimas 48 h, **vermelho** se é mais
+  velho — e o botão **abrir OTDR**.
+- **Curvas OTDR como leitor de `.sor`**: em Configurações → Curvas OTDR, seção **Leitor padrão**,
+  ligue o Analista Hub em "Abrir com" e, se quiser, use **Tornar padrão no Windows…** (o Windows
+  pede sua confirmação).
+- **Arrastar arquivos ou pastas** para dentro da janela do OTDR agora funciona, com o cursor de
+  cópia e a área de soltar destacada. O botão **Abrir…** virou um só (a seta oferece "Escolher
+  pasta…").
+- **Traço do OTDR**: zoom pela roda do mouse (rolar para frente aproxima), arrastar com o botão do
+  meio, teclas `+`/`-`/`Home`; uma linha pontilhada acompanha o mouse e um ponto marca cada curva
+  selecionada.
+- **Reordenar ferramentas**: arraste pela alça `⋮⋮` no menu lateral. A ordem passa a valer também
+  para a busca rápida.
+- **VSC Log Monitor**: os botões "automática" e "todos" saíram — a ferramenta escolhe o servidor pelo
+  DDD do número e clicar num servidor força a consulta; o estado de comunicação de cada servidor é
+  renovado a cada 5 s com a janela aberta; **Escutar** mira só o servidor do DDD e termina sozinho
+  depois de 2 h, avisando. O ponto do VSC na página Início agora soma **todos** os servidores
+  (verde = todos responderam, laranja = algum não respondeu, vermelho = nenhum).
+- **Títulos das janelas**: "Curvas OTDR" e "VSC Log Monitor", com o ícone do Analista Hub na barra
+  de título, no Alt+Tab e na barra de tarefas.
 
 ## 2.5.4 — 16/12/2026
 
