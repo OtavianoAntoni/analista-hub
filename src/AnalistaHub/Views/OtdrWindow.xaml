@@ -13,12 +13,31 @@
     <Grid x:Name="RootGrid" Background="{ThemeResource HubPageBackground}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="290" />
         </Grid.RowDefinitions>
 
+        <!-- OTDR-006: sugestão discreta de leitor padrão de .sor (some ao "Agora não" nesta sessão) -->
+        <Border x:Name="ReaderBanner" Grid.Row="0" Visibility="Collapsed" Padding="18,12,18,0">
+            <Border Background="{ThemeResource HubTile}" CornerRadius="6" Padding="12,8">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ReaderBannerText" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
+                               Text="O Analista Hub pode abrir arquivos .sor direto do Explorer." />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button x:Name="ReaderAtivarButton" Content="Ativar" FontSize="12" Padding="12,4" />
+                        <Button x:Name="ReaderNaoButton" Content="Agora não" FontSize="12" Padding="12,4" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Border>
+
         <!-- controles (OTDR-004/005: a descrição do topo e o indicador de estado saíram) -->
-        <Grid Padding="18,14,18,10" ColumnSpacing="8">
+        <Grid Grid.Row="1" Padding="18,14,18,10" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -65,7 +84,7 @@
 
         <!-- tabela das curvas: cabeçalho e linhas montados em código a partir das colunas visíveis.
              O ScrollViewer de fora rola na horizontal; a lista rola na vertical. -->
-        <Grid Grid.Row="1" BorderThickness="0,1,0,1" BorderBrush="{ThemeResource HubStroke}">
+        <Grid Grid.Row="2" BorderThickness="0,1,0,1" BorderBrush="{ThemeResource HubStroke}">
             <ScrollViewer x:Name="TableScroll" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
                           VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
                 <Grid x:Name="TableGrid" HorizontalAlignment="Left">
@@ -85,7 +104,7 @@
         </Grid>
 
         <!-- detalhe da seleção: traço à esquerda, eventos/parâmetros/avisos à direita -->
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="470" />
@@ -138,7 +157,7 @@
         </Grid>
 
         <!-- OTDR-002: destaque da área de drop enquanto o Explorer arrasta arquivo/pasta sobre a janela -->
-        <Border x:Name="DropHint" Grid.RowSpan="3" Visibility="Collapsed" IsHitTestVisible="False"
+        <Border x:Name="DropHint" Grid.RowSpan="4" Visibility="Collapsed" IsHitTestVisible="False"
                 Margin="6" BorderThickness="2" CornerRadius="6"
                 BorderBrush="{ThemeResource HubAccentBrush}" Background="#33000000">
             <TextBlock Text="Solte para abrir as curvas" FontSize="16" FontWeight="SemiBold"

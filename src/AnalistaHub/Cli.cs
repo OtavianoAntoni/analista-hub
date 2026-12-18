@@ -31,7 +31,7 @@ public static class Cli
             or "--check-update" or "--download-update" or "--apply-update" or "--update-flow"
             or "--update-channels" or "--set-channel" or "--update-script"
             or "--set-rede-path" or "--sign-tools" or "--validate-rede" or "--import-rede" or "--search-sse"
-            or "--vsc-scan" or "--vsc-servers" or "--sip-probe" or "--otdr-scan";
+            or "--vsc-scan" or "--vsc-servers" or "--sip-probe" or "--otdr-scan" or "--sor-assoc";
 
     public static int Run(string[] args, ToolCatalog catalog)
     {
@@ -747,6 +747,23 @@ public static class Cli
                     vscs,
                     milissegundos = Math.Round(started.Elapsed.TotalMilliseconds, 0)
                 }, true));
+                break;
+            }
+
+            case "--sor-assoc":
+            {
+                // OTDR-006: diagnóstico/registro do leitor de .sor (mesma porta do toggle da tela)
+                var acao = args.Length > 1 ? (args[1] ?? "status").Trim().ToLowerInvariant() : "status";
+                if (acao == "registrar") FileAssociation.Registrar();
+                else if (acao == "remover") FileAssociation.Remover();
+                output.AppendLine(Json(new
+                {
+                    ok = true,
+                    progid = FileAssociation.ProgId,
+                    candidato = FileAssociation.CandidatoRegistrado,
+                    padrao = FileAssociation.EhPadrao,
+                    acao
+                }));
                 break;
             }
 

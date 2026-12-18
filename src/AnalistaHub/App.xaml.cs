@@ -72,6 +72,11 @@ public partial class App : Application
         AppPaths.Ensure();
         SettingsService.Load();
 
+        // OTDR-006: o caminho do executável muda a cada atualização (UPD-013), então o registro do
+        // leitor de .sor é reescrito em toda abertura — só quando o usuário ligou o toggle. O modo
+        // de teste não mexe no registro de quem está trabalhando.
+        if (!AppPaths.ModoDeTeste && Settings.OtdrLeitorPadrao) Services.FileAssociation.Registrar();
+
         var cliArgs = Environment.GetCommandLineArgs().Skip(1).ToArray();
         if (cliArgs.Contains("--skip-scripts")) ToolCatalog.IgnoreMissingScripts = true;
 
@@ -525,6 +530,24 @@ public partial class App : Application
                 var caminhoDrop = cliArgs[dropIdx + 1];
                 After(2000, () => Views.OtdrController.SimularDrop(caminhoDrop));
             }
+        }
+
+        // OTDR-008 / OTDR-006: checagem rápida. `--otdr-check "<arquivo|pasta>"` é a flag de estado
+        // do teste; o arquivo `.sor` como PRIMEIRO argumento é o caminho do duplo clique no Explorer
+        // (a associação de arquivo grava `"AnalistaHub.exe" "%1"`).
+        var checkIdx = Array.IndexOf(cliArgs, "--otdr-check");
+        var caminhoCheck = checkIdx >= 0 && checkIdx + 1 < cliArgs.Length ? cliArgs[checkIdx + 1] : null;
+        if (caminhoCheck is null && cliArgs.Length > 0 && !cliArgs[0].StartsWith("-") &&
+            (File.Exists(cliArgs[0]) || Directory.Exists(cliArgs[0])) &&
+            (Directory.Exists(cliArgs[0]) || Services.OtdrSor.IsSupported(cliArgs[0])))
+        {
+            caminhoCheck = cliArgs[0];
+            AppPaths.Log($"linha de comando: arquivo aberto pelo Windows → {caminhoCheck}");
+        }
+        if (!string.IsNullOrWhiteSpace(caminhoCheck))
+        {
+            var alvoCheck = caminhoCheck;
+            After(700, () => Views.OtdrQuickCheck.Open(alvoCheck, activate: !AppPaths.ModoDeTeste));
         }
 
         // VSC-006 / doc §7: `--vsc <numero> [--minutes N]` abre o painel JÁ CONSULTANDO (é o que

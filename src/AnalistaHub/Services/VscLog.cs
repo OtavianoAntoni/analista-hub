@@ -290,10 +290,23 @@ public static partial class VscLog
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            AppPaths.Log("VscLog.StateAsync: " + ex);
+            // a sonda de disponibilidade repete (5 s no painel, 60 s no Início): a pilha completa
+            // só vai para o log uma vez a cada 5 min por servidor — senão o hub.log vira stack traces
+            var agora = DateTime.Now;
+            bool logar;
+            lock (_ultimoErroStateLock)
+            {
+                logar = !_ultimoErroState.TryGetValue(host.Label, out var antes) ||
+                        agora - antes > TimeSpan.FromMinutes(5);
+                if (logar) _ultimoErroState[host.Label] = agora;
+            }
+            if (logar) AppPaths.Log("VscLog.StateAsync: " + ex);
             throw new VscException("não consegui abrir o monitor em " + host.Label + " (" + host.Address + ")", ex);
         }
     }
+
+    private static readonly Dictionary<string, DateTime> _ultimoErroState = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object _ultimoErroStateLock = new();
 
     /// <summary>
     /// Segundos entre o relógio do VSC e o relógio local (medido na última linha do arquivo).

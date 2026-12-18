@@ -1007,6 +1007,11 @@ Section "Uninstall"
   DeleteRegKey HKCU "${REGKEY}"
   DeleteRegKey HKLM "${REGKEY}"
 
+  ; OTDR-006: entradas do leitor de .sor criadas pelo HUB (nao toca no UserChoice do Windows)
+  DeleteRegKey HKCU "Software\Classes\AnalistaHub.sor"
+  DeleteRegKey HKCU "Software\Classes\Applications\AnalistaHub.exe"
+  DeleteRegValue HKCU "Software\Classes\.sor\OpenWithProgids" "AnalistaHub.sor"
+
   RMDir /r "$INSTDIR"
 
   ${If} $RemoverDados != "1"

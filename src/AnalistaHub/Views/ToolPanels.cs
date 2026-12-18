@@ -49,6 +49,7 @@ public static class ToolPanels
         try { SsePanelController.HideAll(); } catch { }
         try { VscLogController.HideAll(); } catch { }
         try { OtdrController.HideAll(); } catch { }
+        try { OtdrQuickCheck.HideAll(); } catch { }
     }
 
     /// <summary>Recria os painéis abertos na troca de tema (os cartões são montados em código).</summary>

@@ -145,6 +145,34 @@ Busca rápida → "Curvas OTDR" → `Enter`; card da página Início; atalho da 
 `ToolPanels.Open`, como o VSC Log. A janela tem tamanho fixo de 1120×720 DIP (UI-004) e não rouba o
 foco quando aberta por flag de teste.
 
+### 5.1 Leitor padrão de `.sor` (OTDR-006)
+
+- **Candidato** (`SettingsService.OtdrLeitorPadrao`): liga no toggle da seção **Leitor padrão**
+  (Configurações → Curvas OTDR). Grava em HKCU, sem administrador,
+  `Software\Classes\.sor\OpenWithProgids` → `AnalistaHub.sor`, o ProgId com
+  `shell\open\command = "<pasta>\AnalistaHub.exe" "%1"` e `Applications\AnalistaHub.exe`.
+  O registro é **reescrito a cada abertura do HUB** — o atualizador troca a pasta (UPD-013) e o
+  caminho gravado precisa acompanhar. O modo de teste nunca escreve no registro.
+- **Padrão de fato**: desde o Windows 8 a escolha do usuário vive em `UserChoice`, com hash; nenhum
+  programa pode gravar isso por fora. O botão **Tornar padrão no Windows…** chama
+  `IApplicationAssociationRegistrationUI::LaunchAdvancedAssociationUI("AnalistaHub.sor")` — a tela
+  do Windows já apontada para o HUB, onde o usuário confirma. Se o COM falhar, abre
+  `ms-settings:defaultapps`.
+- **Sugestão**: quando o HUB ainda não é o leitor padrão, a janela do OTDR mostra um banner discreto
+  com **Ativar** e **Agora não**; "Agora não" cala até o HUB ser fechado (não grava preferência). A
+  consulta é refeita a cada abertura da ferramenta.
+- **Desligar o toggle** não apaga as entradas (decisão registrada); a **desinstalação** apaga
+  (`DeleteRegKey`/`DeleteRegValue` no `AnalistaHub.nsi`), sem tocar em `UserChoice`.
+
+### 5.2 Checagem rápida (OTDR-008)
+
+Duplo clique no `.sor` (`"AnalistaHub.exe" "%1"`) e a flag `--otdr-check <caminho>` abrem a janela
+pequena de checagem: **horário da curva** em destaque (**verde** se ≤ 48 h em relação ao relógio do
+computador, **vermelho** se mais velha), nome do arquivo como subtítulo, botão **abrir OTDR** (sem
+cor de destaque — exceção explícita ao UI-006) e a linha "baseado no relógio do computador". Fecha
+com `Esc`, clique fora, botão Fechar ou X; várias curvas saem na mesma janela, uma abaixo da outra.
+O log registra a classificação: `OtdrQuickCheck: 1 curva(s) de «…» · verde dd/MM/yyyy HH:mm:ss`.
+
 ## 6. Como verificar sem interface
 
 ```powershell

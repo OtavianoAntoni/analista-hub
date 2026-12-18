@@ -64,6 +64,7 @@ public sealed partial class OtdrWindow : Window
 
     private string? _pendingPaths;
     private bool _pendingActivate = true;
+    private static bool _bannerLeitorDispensado;   // OTDR-006: "Agora não" vale até fechar o HUB
 
     public OtdrWindow()
     {
@@ -163,9 +164,37 @@ public sealed partial class OtdrWindow : Window
             catch (Exception ex) { AppPaths.Log("Otdr.Drop(WinUI): " + ex.Message); }
         };
 
+        // OTDR-006: sugestão discreta de leitor padrão de .sor — "Agora não" cala só nesta sessão
+        ReaderAtivarButton.Click += (_, _) =>
+        {
+            SettingsService.Current.OtdrLeitorPadrao = true;
+            SettingsService.Save();
+            FileAssociation.Registrar();
+            FileAssociation.AbrirTelaDoWindows();
+            ReaderBanner.Visibility = Visibility.Collapsed;
+        };
+        ReaderNaoButton.Click += (_, _) =>
+        {
+            _bannerLeitorDispensado = true;
+            ReaderBanner.Visibility = Visibility.Collapsed;
+        };
+        AtualizarBannerLeitor();
+
         RenderHeader();
         RenderTable();
         RenderDetail();
+    }
+
+    /// <summary>
+    /// OTDR-006: o banner aparece quando o HUB ainda não é o leitor padrão de .sor e o usuário não
+    /// disse "Agora não" nesta sessão.
+    /// </summary>
+    private void AtualizarBannerLeitor()
+    {
+        var mostrar = !_bannerLeitorDispensado &&
+                      !SettingsService.Current.OtdrLeitorPadrao &&
+                      !FileAssociation.EhPadrao;
+        ReaderBanner.Visibility = mostrar ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private bool ClockUtc => ClockBox.SelectedIndex != 1;
@@ -1077,6 +1106,7 @@ public sealed partial class OtdrWindow : Window
     {
         _pendingPaths = paths;
         _pendingActivate = activate;
+        AtualizarBannerLeitor();   // OTDR-006: o estado do leitor pode ter mudado desde a última abertura
 
         // BUG-001 (mesmo cuidado do VSC Log): janela criada neste ciclo ainda não tem HWND
         if (WindowReady()) { PresentPanel(); return; }

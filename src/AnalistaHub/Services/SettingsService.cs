@@ -110,6 +110,12 @@ public sealed class AppSettings
     /// <summary>Última pasta aberta no painel OTDR.</summary>
     public string OtdrLastFolder { get; set; } = "";
 
+    /// <summary>
+    /// OTDR-006: o usuário ligou o HUB como leitor de <c>.sor</c> (candidato no registro do
+    /// usuário). O registro é reescrito a cada abertura do HUB — o update troca a pasta (UPD-013).
+    /// </summary>
+    public bool OtdrLeitorPadrao { get; set; } = false;
+
     // ---- VSC Log Monitor (VSC-005) ----
     /// <summary>
     /// Teto, em horas, de uma sessão de "Escutar" no VSC Log Monitor (VSC-005). Ao completar, a

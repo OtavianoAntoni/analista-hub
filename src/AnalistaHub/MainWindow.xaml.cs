@@ -858,6 +858,60 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
+    /// OTDR-006 — seção "Leitor padrão" da ferramenta Curvas OTDR. O toggle registra o HUB como
+    /// candidato a abrir <c>.sor</c> (registro do usuário, sem admin); o botão abre a tela do
+    /// Windows para torná-lo o padrão de fato — o Windows 8+ não aceita isso por registro
+    /// (<c>UserChoice</c> é protegido por hash).
+    /// </summary>
+    private FrameworkElement BuildOtdrReaderPanel()
+    {
+        var painel = new StackPanel { Spacing = 8 };
+
+        var estado = Muted("");
+        var escolher = new Button { Content = "Tornar padrão no Windows…", FontSize = 12 };
+
+        void Atualizar()
+        {
+            estado.Text = FileAssociation.EhPadrao
+                ? "Hoje o Windows abre arquivos .sor no Analista Hub."
+                : FileAssociation.CandidatoRegistrado
+                    ? "O HUB já aparece em \"Abrir com\". Use o botão para escolhê-lo como padrão no Windows."
+                    : "O HUB ainda não aparece em \"Abrir com\" — ligue o toggle.";
+            escolher.IsEnabled = FileAssociation.CandidatoRegistrado;
+        }
+
+        var toggle = new ToggleSwitch
+        {
+            Header = "Candidato a leitor de arquivos .sor",
+            IsOn = App.Settings.OtdrLeitorPadrao,
+            OnContent = "ligado",
+            OffContent = "desligado"
+        };
+        toggle.Toggled += (_, _) =>
+        {
+            App.Settings.OtdrLeitorPadrao = toggle.IsOn;
+            SettingsService.Save();
+            if (toggle.IsOn) FileAssociation.Registrar();
+            Atualizar();
+        };
+
+        escolher.Click += (_, _) =>
+        {
+            if (!FileAssociation.CandidatoRegistrado) FileAssociation.Registrar();
+            FileAssociation.AbrirTelaDoWindows();
+            Atualizar();
+        };
+
+        painel.Children.Add(toggle);
+        painel.Children.Add(escolher);
+        painel.Children.Add(estado);
+        painel.Children.Add(Muted("Ligar o toggle grava as entradas do Analista Hub em HKCU (sem administrador) e é refeito a cada abertura do HUB, porque a atualização troca a pasta do programa. Desligar o toggle apenas para de registrar."));
+
+        Atualizar();
+        return painel;
+    }
+
+    /// <summary>
     /// VSC-004 — editor dos servidores do painel do VSC.
     ///
     /// Endereço de infraestrutura não pode morar no repositório, então a tela é o lugar de informar:
@@ -1385,6 +1439,10 @@ public sealed partial class MainWindow : Window
         // endereço — o repositório é público e nunca traz IP de infraestrutura.
         if (tool.IsPanel && string.Equals(tool.Id, ToolPanels.VscToolId, StringComparison.OrdinalIgnoreCase))
             AddBlock("Servidores do VSC", BuildVscServersEditor());
+
+        // OTDR-006: leitor padrão de .sor — toggle (candidato no registro do usuário) + tela do Windows
+        if (string.Equals(tool.Id, ToolPanels.OtdrToolId, StringComparison.OrdinalIgnoreCase))
+            AddBlock("Leitor padrão", BuildOtdrReaderPanel());
 
         // base local: transparência de onde vêm os dados e como atualizar
         if (tool.IsDataset)
