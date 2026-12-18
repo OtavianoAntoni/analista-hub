@@ -245,12 +245,25 @@ public sealed class ToolCatalog
     public IEnumerable<ToolManifest> Search(string query)
     {
         var usable = Tools.Where(t => !t.IsBroken).ToList();
-        if (string.IsNullOrWhiteSpace(query)) return usable.Take(50);
+
+        // HOME-003: a reordenação do menu lateral reflete na busca rápida — empate de pontuação e
+        // consulta vazia seguem a ordem gravada em hub.tools.ordem (ferramenta fora da lista vai ao fim)
+        var ordem = LocalConfig.GetList("hub.tools.ordem");
+        int Posicao(ToolManifest t)
+        {
+            var i = ordem.FindIndex(id => string.Equals(id, t.Id, StringComparison.OrdinalIgnoreCase));
+            return i < 0 ? int.MaxValue : i;
+        }
+
+        if (string.IsNullOrWhiteSpace(query))
+            return usable.OrderBy(Posicao).ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).Take(50);
+
         var q = Text.Fold(query.Trim());
         return usable
             .Select(t => (tool: t, score: Score(t, q)))
             .Where(x => x.score > 0)
             .OrderByDescending(x => x.score)
+            .ThenBy(x => Posicao(x.tool))
             .ThenBy(x => x.tool.Name, StringComparer.CurrentCultureIgnoreCase)
             .Select(x => x.tool)
             .Take(50);

@@ -36,17 +36,27 @@
                         <Grid Padding="8,6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <ContentControl Content="{Binding IconVisual}" Width="22" Height="22"
+                            <!-- HOME-003: alça discreta (⋮⋮) — só o item de ferramenta pode ser arrastado -->
+                            <TextBlock Text="&#x22EE;" FontSize="13" Margin="0,0,6,0" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource HubDimText}"
+                                       Visibility="{Binding HandleVisibility}" Tag="{Binding ToolId}"
+                                       IsHitTestVisible="True"
+                                       PointerPressed="OnNavHandlePressed"
+                                       PointerMoved="OnNavHandleMoved"
+                                       PointerReleased="OnNavHandleReleased"
+                                       PointerCaptureLost="OnNavHandleReleased" />
+                            <ContentControl Grid.Column="1" Content="{Binding IconVisual}" Width="22" Height="22"
                                             HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                             VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="1" Text="{Binding Title}" Margin="10,0,0,0" FontSize="14"
+                            <TextBlock Grid.Column="2" Text="{Binding Title}" Margin="10,0,0,0" FontSize="14"
                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                             <!-- CFG-008: liga/desliga a ferramenta — botão SEM texto, na margem direita.
                                  Tapped marcado como tratado para o clique não trocar a seleção do menu. -->
-                            <ToggleSwitch Grid.Column="2" IsOn="{Binding Ativa, Mode=TwoWay}"
+                            <ToggleSwitch Grid.Column="3" IsOn="{Binding Ativa, Mode=TwoWay}"
                                           OnContent="" OffContent="" MinWidth="0" Width="42"
                                           Margin="-11,0,-11,0"
                                           VerticalAlignment="Center" Tag="{Binding ToolId}"

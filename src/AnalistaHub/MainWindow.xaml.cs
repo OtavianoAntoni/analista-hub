@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using AnalistaHub.Models;
 using AnalistaHub.Services;
 using AnalistaHub.Views;
@@ -19,6 +20,8 @@ public sealed class NavItem
     public bool Ativa { get; set; } = true;
     /// <summary>CFG-008: so item de ferramenta ganha o toggle; Inicio e Configuracoes nao.</summary>
     public Visibility ToggleVisibility => ToolId is null ? Visibility.Collapsed : Visibility.Visible;
+    /// <summary>HOME-003: só item de ferramenta ganha a alça de arrasto (⋮⋮); Início e Configurações são fixos.</summary>
+    public Visibility HandleVisibility => ToolId is null ? Visibility.Collapsed : Visibility.Visible;
     public string Glyph { get; init; } = "\uE8A7";
     /// <summary>Ícone já resolvido (glifo do sistema ou arquivo .ico/.png da ferramenta).</summary>
     public FrameworkElement? IconVisual { get; init; }
@@ -366,7 +369,23 @@ public sealed partial class MainWindow : Window
             new() { Title = "Início", Glyph = "\uE80F", IconVisual = ToolIcons.Material("home", 15), Kind = "home" }
         };
         var desativadas = ToolVisibility.Desativadas();
-        items.AddRange(App.Catalog.Tools.Select(t => new NavItem
+
+        // HOME-003: a ordem gravada em config.local.json (hub.tools.ordem) manda no menu lateral;
+        // ID desconhecido é ignorado e ferramenta nova entra no fim (na ordem do catálogo).
+        var ordem = LocalConfig.GetList("hub.tools.ordem");
+        int Posicao(ToolManifest t)
+        {
+            var i = ordem.FindIndex(id => string.Equals(id, t.Id, StringComparison.OrdinalIgnoreCase));
+            return i < 0 ? int.MaxValue : i;
+        }
+
+        var ferramentas = App.Catalog.Tools.Select((t, i) => (t, i))
+            .OrderBy(x => Posicao(x.t))
+            .ThenBy(x => x.i)
+            .Select(x => x.t)
+            .ToList();
+
+        items.AddRange(ferramentas.Select(t => new NavItem
         {
             Title = t.IsBroken ? $"{t.Name} (com problema)" : t.Name,
             Glyph = t.IconGlyph,
@@ -383,10 +402,74 @@ public sealed partial class MainWindow : Window
         _montandoNav = true;
         try
         {
-            NavList.ItemsSource = items;
-            NavList.SelectedItem = items.FirstOrDefault(i => i.Title == selected) ?? items[0];
+            _navItens = new ObservableCollection<NavItem>(items);
+            NavList.ItemsSource = _navItens;
+            NavList.SelectedItem = _navItens.FirstOrDefault(i => i.Title == selected) ?? _navItens[0];
         }
         finally { _montandoNav = false; }
+    }
+
+    // ---- HOME-003: reordenar ferramentas arrastando a alça (⋮⋮) do item do menu ----------------
+
+    private ObservableCollection<NavItem>? _navItens;
+    private string? _navArrasteId;
+    private uint _navArrastePonteiro;
+    private double _navArrasteY0;
+    private bool _navArrastando;
+
+    private void OnNavHandlePressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement alca || alca.Tag is not string toolId || _navItens is null) return;
+        _navArrasteId = toolId;
+        _navArrastePonteiro = e.Pointer.PointerId;
+        _navArrasteY0 = e.GetCurrentPoint(NavList).Position.Y;
+        _navArrastando = false;
+        alca.CapturePointer(e.Pointer);
+        e.Handled = true;
+    }
+
+    private void OnNavHandleMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (_navArrasteId is null || _navItens is null || e.Pointer.PointerId != _navArrastePonteiro) return;
+        var y = e.GetCurrentPoint(NavList).Position.Y;
+        if (!_navArrastando && Math.Abs(y - _navArrasteY0) < 8) return;   // só arrasta depois do limiar
+        _navArrastando = true;
+
+        var origem = _navItens.ToList().FindIndex(i => string.Equals(i.ToolId, _navArrasteId, StringComparison.OrdinalIgnoreCase));
+        if (origem < 0) return;
+
+        var alvo = origem;
+        for (var i = 0; i < _navItens.Count; i++)
+        {
+            if (_navItens[i].ToolId is null) continue;   // Início e Configurações são fixos
+            if (NavList.ContainerFromIndex(i) is not ListViewItem container) continue;
+            var topo = container.TransformToVisual(NavList).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+            if (y > topo + container.ActualHeight / 2) alvo = i;
+        }
+        if (alvo == origem) return;
+
+        // os itens fixos (Início na 0 e Configurações no fim) nunca são destino
+        alvo = Math.Clamp(alvo, 1, _navItens.Count - 2);
+        if (alvo == origem) return;
+        _navItens.Move(origem, alvo);
+        e.Handled = true;
+    }
+
+    private void OnNavHandleReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is FrameworkElement alca && _navArrasteId is not null) alca.ReleasePointerCapture(e.Pointer);
+        if (_navArrasteId is null) return;
+        if (_navArrastando) GravarOrdemNav();
+        _navArrasteId = null;
+        _navArrastando = false;
+    }
+
+    private void GravarOrdemNav()
+    {
+        if (_navItens is null) return;
+        var ids = _navItens.Where(i => i.ToolId is not null).Select(i => i.ToolId!).ToList();
+        LocalConfig.Set("hub.tools.ordem", string.Join(";", ids));
+        AppPaths.Log("home: ordem das ferramentas gravada — " + string.Join(",", ids));
     }
 
     // ---- CFG-008: visibilidade por ferramenta no menu lateral ------------------------------
