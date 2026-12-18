@@ -63,6 +63,13 @@ Vereditos: `ATENDIDA (200) · Ns tarifados` · `FALHA 603 — Decline (recusada)
 - **Comunicação a cada 5 s** (`VSC-004`): com o painel aberto, cada servidor é sondado por HTTP
   (`VscLog.StateAsync`, timeout de 3 s, uma rodada por vez) e o ponto do chip é repintado. É uma
   exceção consciente ao "sem polling recorrente" do UI-006 — só roda com o painel visível.
+- **Dot no Início** (`HOME-004`): o card do VSC Log Monitor na página Início agrega a frota —
+  **verde** todos responderam, **laranja** (`ToolHealth.Partial`) algum não respondeu, **vermelho**
+  nenhum respondeu (com um servidor só, "todos" = vermelho), **cinza "Sem config"** quando não há
+  servidor cadastrado. A medida é a mesma sonda HTTP (timeout de 3 s); com a página Início aberta
+  roda a cada 60 s, e com o painel aberto cada 5 s — o mesmo resultado, publicado em
+  `VscLog.PublicarDisponibilidade`, repinta o card na hora. Desativada no menu lateral, a
+  precedência é `OFF > config incompleta > OK` (CFG-008) e o dot fica cinza "desativada".
 
 ## 4. Configuração: os servidores ficam na máquina, nunca no repositório
 

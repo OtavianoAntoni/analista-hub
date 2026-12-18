@@ -287,6 +287,7 @@ public sealed partial class VscLogWindow : Window
         _sondando = true;
         try
         {
+            var responderam = 0;
             var tarefas = fleet.Select(async host =>
             {
                 bool ok;
@@ -300,15 +301,19 @@ public sealed partial class VscLogWindow : Window
                 {
                     ok = false;
                     // a sonda repete a cada 5 s: o log só registra quando o estado MUDA
-                    if (_ultimoPonto.TryGetValue(host.Label, out var antes) && antes == false) return;
-                    AppPaths.Log("VscLog: sonda de " + host.Label + " falhou — " + ex.Message);
+                    if (!(_ultimoPonto.TryGetValue(host.Label, out var antes) && antes == false))
+                        AppPaths.Log("VscLog: sonda de " + host.Label + " falhou — " + ex.Message);
                 }
+
+                if (ok) Interlocked.Increment(ref responderam);
                 if (_ultimoPonto.TryGetValue(host.Label, out var anterior) && anterior == ok) return;
                 _ultimoPonto[host.Label] = ok;
                 DispatcherQueue.TryEnqueue(() => SetDot(host.Label, ok));
             });
 
             await Task.WhenAll(tarefas);
+            // HOME-004: o mesmo resultado alimenta o dot do vsc-log no Início
+            VscLog.PublicarDisponibilidade(responderam, fleet.Count);
         }
         finally { _sondando = false; }
     }

@@ -17,6 +17,11 @@ public enum ToolHealth
     Local,
     /// <summary>Vermelho: sem comunicação com o serviço.</summary>
     Comm,
+    /// <summary>
+    /// HOME-004: parte dos serviços respondeu e parte não (frota do VSC com algum servidor fora).
+    /// Laranja, como os outros avisos que não são "sem comunicação nenhuma".
+    /// </summary>
+    Partial,
     /// <summary>Laranja escuro: credencial vencida (AUTH-001) — exige reautenticar.</summary>
     Expired,
     /// <summary>
@@ -29,7 +34,7 @@ public enum ToolHealth
 /// <summary>Fotografia do estado, com a descrição breve que a tela mostra e quando foi medida.</summary>
 public sealed record ToolStatusSnapshot(ToolHealth Health, string Reason, string Detail, DateTime When)
 {
-    public bool Problem => Health is ToolHealth.Local or ToolHealth.Comm or ToolHealth.Expired;
+    public bool Problem => Health is ToolHealth.Local or ToolHealth.Comm or ToolHealth.Expired or ToolHealth.Partial;
 
     public static ToolStatusSnapshot Unknown { get; } =
         new(ToolHealth.Unknown, "", "Status não verificado", DateTime.MinValue);
@@ -61,8 +66,32 @@ public static class ToolStatusService
             return new ToolStatusSnapshot(ToolHealth.Off, "Ferramenta desativada",
                 "Ativada pelo botão no menu lateral (ou em Reativar na página)", DateTime.Now);
 
+        // HOME-004: frota do VSC vazia → cinza "sem config" (o clique leva à configuração, CFG-007)
+        if (EhVscLog(tool) && VscLog.Fleet().Count == 0)
+            return new ToolStatusSnapshot(ToolHealth.Unknown, "Sem config",
+                "Nenhum servidor do VSC cadastrado — clique para abrir a configuração", DateTime.Now);
+
         var local = LocalProblem(tool);
         if (local is not null) return local;
+
+        // HOME-004: o dot do vsc-log agrega a disponibilidade de TODOS os servidores da frota
+        if (EhVscLog(tool) && VscLog.Fleet().Count > 0 && VscLog.Disponibilidade != VscLog.FleetAvailability.Desconhecida)
+        {
+            var total = VscLog.Fleet().Count;
+            var quando = VscLog.DisponibilidadeQuando;
+            switch (VscLog.Disponibilidade)
+            {
+                case VscLog.FleetAvailability.TodosOk:
+                    return new ToolStatusSnapshot(ToolHealth.Ok, "",
+                        $"Todos os {total} servidor(es) do VSC responderam", quando);
+                case VscLog.FleetAvailability.AlgumFalhou:
+                    return new ToolStatusSnapshot(ToolHealth.Partial, "Algum servidor do VSC não respondeu",
+                        "Só uma parte da frota respondeu — veja os pontos em Configurações → VSC Log Monitor", quando);
+                case VscLog.FleetAvailability.TodosFalharam:
+                    return new ToolStatusSnapshot(ToolHealth.Comm, "Nenhum servidor do VSC respondeu",
+                        "Verifique a VPN e a rede; clique para testar de novo", quando);
+            }
+        }
 
         var expired = CredentialAge.Expired(tool);
         if (expired is not null) return expired;
@@ -191,6 +220,9 @@ public static class ToolStatusService
 
     private static bool EhConsultaSse(ToolManifest tool) =>
         string.Equals(tool.Id, "consulta-sse", StringComparison.OrdinalIgnoreCase);
+
+    private static bool EhVscLog(ToolManifest tool) =>
+        string.Equals(tool.Id, "vsc-log", StringComparison.OrdinalIgnoreCase);
 
     // ---------------------------------------------------------------- veredito de rede persistido
 

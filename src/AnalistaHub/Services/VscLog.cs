@@ -90,6 +90,76 @@ public static partial class VscLog
     public sealed record RouteResult(List<Host> Hosts, int? Ddd, string Note);
 
     /// <summary>
+    /// HOME-004 — disponibilidade agregada da frota, para o dot do vsc-log no Início.
+    /// </summary>
+    public enum FleetAvailability
+    {
+        /// <summary>Nenhuma sonda ainda, ou nenhum servidor cadastrado.</summary>
+        Desconhecida,
+        /// <summary>Todos os servidores responderam (verde).</summary>
+        TodosOk,
+        /// <summary>Pelo menos um não respondeu (laranja).</summary>
+        AlgumFalhou,
+        /// <summary>Nenhum respondeu (vermelho) — com um servidor só, é este o caso.</summary>
+        TodosFalharam
+    }
+
+    private static FleetAvailability _disponibilidade = FleetAvailability.Desconhecida;
+    private static DateTime _disponibilidadeQuando = DateTime.MinValue;
+
+    /// <summary>Último agregado conhecido e quando foi medido.</summary>
+    public static FleetAvailability Disponibilidade => _disponibilidade;
+    public static DateTime DisponibilidadeQuando => _disponibilidadeQuando;
+
+    /// <summary>
+    /// Publica o resultado de uma rodada de sonda (painel aberto ou Início aberto). O estado só
+    /// dispara repintura quando MUDA — evita avisar a UI a cada 5 s sem necessidade.
+    /// </summary>
+    public static void PublicarDisponibilidade(int responderam, int total)
+    {
+        var novo = total == 0 ? FleetAvailability.Desconhecida
+                 : responderam == total ? FleetAvailability.TodosOk
+                 : responderam == 0 ? FleetAvailability.TodosFalharam
+                 : FleetAvailability.AlgumFalhou;
+
+        var mudou = novo != _disponibilidade;
+        _disponibilidade = novo;
+        _disponibilidadeQuando = DateTime.Now;
+        AppPaths.Log($"VscLog: disponibilidade da frota {responderam}/{total} → {novo}");
+        if (mudou) ToolStatusService.Notify("vsc-log");
+    }
+
+    /// <summary>
+    /// HOME-004: sonda a frota agora (HTTP, timeout de 3 s, em paralelo) e publica o agregado. É o
+    /// que o Início chama a cada 60 s com a página aberta; o painel do VSC já sonda a cada 5 s e
+    /// publica pela mesma porta.
+    /// </summary>
+    public static async Task SondarDisponibilidadeAsync(CancellationToken ct = default)
+    {
+        var fleet = Fleet();
+        if (fleet.Count == 0)
+        {
+            PublicarDisponibilidade(0, 0);
+            return;
+        }
+
+        var responderam = 0;
+        var tarefas = fleet.Select(async host =>
+        {
+            try
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cts.CancelAfter(TimeSpan.FromSeconds(3));
+                var (arquivo, tip) = await StateAsync(host, cts.Token);
+                if (arquivo.Length > 0 && tip > 0) Interlocked.Increment(ref responderam);
+            }
+            catch { /* não respondeu */ }
+        });
+        await Task.WhenAll(tarefas);
+        PublicarDisponibilidade(responderam, fleet.Count);
+    }
+
+    /// <summary>
     /// Frota lida do <c>config.local.json</c> (ou da página da ferramenta, em Configurações):
     /// <c>"vsc-log.vscs": ["VSC 1|192.0.2.10", "VSC 2|192.0.2.11:8080|10"]</c>.
     /// O terceiro campo é o teto de janela do aparelho, em minutos (opcional).

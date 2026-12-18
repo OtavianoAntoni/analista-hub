@@ -50,6 +50,14 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<string, (TextBox Entrada, Button Buscar, Action Disparar)> _homeCampos =
         new(StringComparer.OrdinalIgnoreCase);
     /// <summary>
+    /// HOME-004: referência viva da bolinha de cada card do Início, para repintar sem remontar a
+    /// página (o estado da frota do VSC chega por <see cref="ToolStatusService.Changed"/>).
+    /// </summary>
+    private readonly Dictionary<string, (Models.ToolManifest Tool, TextBlock Alvo, Button Botao, TextBlock Motivo)> _homeStatus =
+        new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>HOME-004: sonda a frota do VSC a cada 60 s enquanto a página Início está aberta.</summary>
+    private DispatcherTimer? _homeTimer;
+    /// <summary>
     /// CFG-007: áreas da página da ferramenta que podem ser destacadas (título do bloco ou rótulo de
     /// campo → elemento). A página é montada em código a cada navegação, então o mapa é refeito no
     /// mesmo gesto.
@@ -117,6 +125,9 @@ public sealed partial class MainWindow : Window
 
         RebuildNav();
         UpdateHotkeyHint();
+
+        // HOME-004: o dot do vsc-log no Início muda quando a sonda da frota muda o estado
+        ToolStatusService.Changed += id => DispatcherQueue.TryEnqueue(() => RepintarStatusHome(id));
     }
 
     /// <summary>
@@ -432,6 +443,7 @@ public sealed partial class MainWindow : Window
     public void RenderSelectedPage()
     {
         if (NavList.SelectedItem is not NavItem item) return;
+        if (item.Kind != "home") PararSondaHome();
         ContentScroll.ChangeView(null, 0, null);
         // a página antiga deixa de existir: o gesto de canal só vale para a montagem nova
         _trocarCanal = null;
@@ -922,6 +934,8 @@ public sealed partial class MainWindow : Window
     {
         ContentPanel.Children.Clear();
         _homeCampos.Clear();
+        _homeStatus.Clear();
+        IniciarSondaHome();
         AddPageHeader("Início", "Cada ferramenta agrupa um script e sabe se apresentar: para que serve, como executar, o que exige e como entrega o resultado.");
 
         
@@ -1087,7 +1101,41 @@ public sealed partial class MainWindow : Window
             ContentPanel.Children.Add(Card(card));
 
             AplicarStatus(tool, status, statusBtn, motivo);
+            _homeStatus[tool.Id] = (tool, status, statusBtn, motivo);
         }
+    }
+
+    /// <summary>
+    /// HOME-004: com a página Início aberta, a frota do VSC é sondada a cada 60 s (o painel aberto
+    /// sonda a cada 5 s e publica pela mesma porta). Ao sair do Início o laço para.
+    /// </summary>
+    private void IniciarSondaHome()
+    {
+        _homeTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        _homeTimer.Tick -= OnHomeTimerTick;
+        _homeTimer.Tick += OnHomeTimerTick;
+        _homeTimer.Start();
+
+        // primeira sonda já na abertura (se o estado está velho ou nunca foi medido)
+        if (VscLog.Fleet().Count > 0 &&
+            (VscLog.Disponibilidade == VscLog.FleetAvailability.Desconhecida ||
+             DateTime.Now - VscLog.DisponibilidadeQuando > TimeSpan.FromSeconds(60)))
+            _ = VscLog.SondarDisponibilidadeAsync();
+    }
+
+    private void PararSondaHome() => _homeTimer?.Stop();
+
+    private void OnHomeTimerTick(object? sender, object e)
+    {
+        if (NavList.SelectedItem is NavItem item && item.Kind == "home" && VscLog.Fleet().Count > 0)
+            _ = VscLog.SondarDisponibilidadeAsync();
+    }
+
+    /// <summary>Repinta a bolinha de um card do Início quando o estado da ferramenta mudou.</summary>
+    private void RepintarStatusHome(string toolId)
+    {
+        if (!_homeStatus.TryGetValue(toolId, out var par)) return;
+        AplicarStatus(par.Tool, par.Alvo, par.Botao, par.Motivo);
     }
 
     /// <summary>
@@ -1112,6 +1160,7 @@ public sealed partial class MainWindow : Window
     {
         ToolHealth.Ok => UiKit.Ok,           // verde
         ToolHealth.Local => UiKit.Warn,      // amarelo/laranja: erro que não é de comunicação
+        ToolHealth.Partial => UiKit.Warn,    // HOME-004: algum servidor fora — mesmo laranja
         ToolHealth.Expired => UiKit.Warn,    // credencial vencida: pede reautenticação
         ToolHealth.Comm => UiKit.Bad,        // vermelho: sem comunicação
         _ => UiKit.Unknown                   // cinza
