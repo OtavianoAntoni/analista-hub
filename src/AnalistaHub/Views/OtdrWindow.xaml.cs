@@ -46,6 +46,7 @@ public sealed partial class OtdrWindow : Window
     private bool _sortDesc;
     private bool _busy;
     private bool _rebuilding;   // a tabela está sendo remontada: a seleção muda sem ser do usuário
+    private FileDrop? _drop;    // OTDR-002: arquivos/pastas arrastados do Explorer (WM_DROPFILES)
 
     // geometria do traço desenhado, para o leitor de cursor
     private double _plotX0, _plotX1, _plotY0, _plotY1, _kmMax, _dbTop, _dbBottom;
@@ -105,25 +106,39 @@ public sealed partial class OtdrWindow : Window
         CurveCanvas.PointerMoved += OnCurvePointer;
         CurveCanvas.PointerExited += (_, _) => ReadoutText.Text = "";
 
+        // OTDR-002: o arrasto do Explorer chega por WM_DROPFILES (FileDrop). O Drop do WinUI ficou
+        // como reserva — é o caminho que estourou COMException 0x80040064 (DV_E_FORMATETC) em
+        // GetStorageItemsAsync no log de 16/12/18/12; quem chegar primeiro carrega, e o LoadAsync
+        // ignora caminho já lido.
+        _drop = new FileDrop(this, caminhos => _ = LoadAsync(caminhos));
+        Closed += (_, _) => _drop?.Desligar();
         RootGrid.DragOver += (_, e) =>
         {
-            if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-            e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = "Abrir curvas";
+            try
+            {
+                if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+                e.AcceptedOperation = DataPackageOperation.Copy;
+            }
+            catch (Exception ex) { AppPaths.Log("Otdr.DragOver: " + ex.Message); }
         };
         RootGrid.Drop += async (_, e) =>
         {
-            if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-            // a lista de itens só vale enquanto o arrasto não termina: segura com o deferral
-            var deferral = e.GetDeferral();
-            List<string> caminhos;
             try
             {
-                var items = await e.DataView.GetStorageItemsAsync();
-                caminhos = items.Select(i => i.Path).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+                if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+                // a lista de itens só vale enquanto o arrasto não termina: segura com o deferral
+                var deferral = e.GetDeferral();
+                List<string> caminhos;
+                try
+                {
+                    var items = await e.DataView.GetStorageItemsAsync();
+                    caminhos = items.Select(i => i.Path).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+                }
+                finally { deferral.Complete(); }
+                AppPaths.Log($"FileDrop: {caminhos.Count} caminho(s) recebido(s) por Drop do WinUI");
+                await LoadAsync(caminhos);
             }
-            finally { deferral.Complete(); }
-            await LoadAsync(caminhos);
+            catch (Exception ex) { AppPaths.Log("Otdr.Drop(WinUI): " + ex.Message); }
         };
 
         RenderHeader();
@@ -389,6 +404,41 @@ public sealed partial class OtdrWindow : Window
     }
 
     // ------------------------------------------------------------------ abrir
+
+    /// <summary>
+    /// OTDR-002 (prova): manda o próprio WM_DROPFILES para esta janela, com um HDROP montado aqui
+    /// dentro — é o que o shell faz quando o analista solta arquivos vindos do Explorer. Existe
+    /// porque o arrasto real não pode ser automatizado (mexeria no mouse do dono); com isto a
+    /// recepção do drop é provada sem tocar no cursor. Uso: `--otdr-panel --otdr-drop <caminho>`.
+    /// </summary>
+    public void SimularDrop(params string[] caminhos)
+    {
+        try
+        {
+            var hwnd = UiKit.Hwnd(this);
+            var bytes = Encoding.Unicode.GetBytes(string.Join("\0", caminhos) + "\0\0");
+            const uint GHND = 0x0042;
+            const int cabecalho = 20;   // DROPFILES: pFiles(4) + pt(8) + fNC(4) + fWide(4)
+            var h = Native.GlobalAlloc(GHND, (UIntPtr)(cabecalho + bytes.Length));
+            if (h == IntPtr.Zero) { AppPaths.Log("Otdr.SimularDrop: GlobalAlloc falhou"); return; }
+
+            var p = Native.GlobalLock(h);
+            try
+            {
+                System.Runtime.InteropServices.Marshal.WriteInt32(p, 0, cabecalho);   // pFiles
+                System.Runtime.InteropServices.Marshal.WriteInt32(p, 4, 0);           // pt.x
+                System.Runtime.InteropServices.Marshal.WriteInt32(p, 8, 0);           // pt.y
+                System.Runtime.InteropServices.Marshal.WriteInt32(p, 12, 0);          // fNC
+                System.Runtime.InteropServices.Marshal.WriteInt32(p, 16, 1);          // fWide
+                System.Runtime.InteropServices.Marshal.Copy(bytes, 0, p + cabecalho, bytes.Length);
+            }
+            finally { Native.GlobalUnlock(h); }
+
+            Native.PostMessage(hwnd, Native.WM_DROPFILES, h, IntPtr.Zero);
+            AppPaths.Log($"Otdr.SimularDrop: WM_DROPFILES enviado ({caminhos.Length} caminho(s))");
+        }
+        catch (Exception ex) { AppPaths.Log("Otdr.SimularDrop: " + ex); }
+    }
 
     private async Task PickFilesAsync()
     {
@@ -934,6 +984,13 @@ public static class OtdrController
     public static void HideAll()
     {
         try { _panel?.HidePanel(); } catch { }
+    }
+
+    /// <summary>OTDR-002 (prova): dispara o WM_DROPFILES na janela aberta (ver OtdrWindow.SimularDrop).</summary>
+    public static void SimularDrop(string caminho)
+    {
+        try { _panel?.SimularDrop(caminho); }
+        catch (Exception ex) { AppPaths.Log("OtdrController.SimularDrop: " + ex.Message); }
     }
 
     public static void Rebuild()

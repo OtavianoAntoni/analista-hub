@@ -516,6 +516,15 @@ public partial class App : Application
                 var alvo = Catalog?.Find(Views.ToolPanels.OtdrToolId);
                 if (alvo is not null) Views.ToolPanels.Open(alvo, caminhosOtdr, activate: false);
             });
+
+            // OTDR-002 (prova): manda WM_DROPFILES com o caminho dado, como o Explorer faz ao soltar
+            // arquivos na janela — o arrasto real não pode ser automatizado sem mexer no mouse do dono.
+            var dropIdx = Array.IndexOf(cliArgs, "--otdr-drop");
+            if (dropIdx >= 0 && dropIdx + 1 < cliArgs.Length)
+            {
+                var caminhoDrop = cliArgs[dropIdx + 1];
+                After(2000, () => Views.OtdrController.SimularDrop(caminhoDrop));
+            }
         }
 
         // VSC-006 / doc §7: `--vsc <numero> [--minutes N]` abre o painel JÁ CONSULTANDO (é o que

@@ -6,7 +6,11 @@
 
     <!-- OTDR-001: bancada de curvas OTDR. Mesmo desenho do VSC Log (cabeçalho com estado, linha de
          controles, corpo). A barra de botões do STV não é reproduzida: as ações são as do HUB. -->
-    <Grid x:Name="RootGrid" Background="{ThemeResource HubPageBackground}" AllowDrop="True">
+    <!-- OTDR-002: sem AllowDrop de propósito — com ele o WinUI registra um alvo OLE na janela e o
+         arrasto do Explorer cai em GetStorageItemsAsync, que estourou COMException 0x80040064
+         (DV_E_FORMATETC, log de 16/12 e 18/12). Quem recebe os arquivos é o FileDrop
+         (WM_DROPFILES, WS_EX_ACCEPTFILES). -->
+    <Grid x:Name="RootGrid" Background="{ThemeResource HubPageBackground}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />

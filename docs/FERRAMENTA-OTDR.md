@@ -161,6 +161,16 @@ AnalistaHub.exe --otdr "C:\Medicoes\CABO-01"
 
 `--test otdr` responde apontando o `--otdr-scan`, como o `--test vsc-log` aponta o `--vsc-scan`.
 
+```powershell
+# OTDR-002: prova a recepção de um arquivo/pasta solto na janela, sem arrastar o mouse de ninguém
+AnalistaHub.exe --otdr-panel --otdr-drop "C:\Medicoes\CABO-01\F001_1550.sor"
+```
+
+O arrasto do Explorer é atendido pelo `FileDrop` (`Services/FileDrop.cs`): `DragAcceptFiles` liga
+`WS_EX_ACCEPTFILES` e o `WM_DROPFILES` chega com um `HDROP`, lido por `DragQueryFile`. O `Drop` do
+WinRT ficou como reserva — foi ele que estourou `COMException 0x80040064 (DV_E_FORMATETC)` em
+`GetStorageItemsAsync` (log de 16/12 e 18/12), por isso o `RootGrid` não tem `AllowDrop`.
+
 ## 7. Verificação feita
 
 Engine (`OtdrSor.cs`) compilada e executada no .NET 8 (via PowerShell 7) contra curvas geradas pela

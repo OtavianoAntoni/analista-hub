@@ -109,6 +109,16 @@ internal static class Native
     [DllImport("comctl32.dll")]
     public static extern IntPtr DefSubclassProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam);
 
+    // ---------- arquivos arrastados do Explorer (OTDR-002) ----------
+    // DragAcceptFiles liga WS_EX_ACCEPTFILES: o shell passa a mandar WM_DROPFILES com um HDROP e
+    // DragQueryFile devolve os caminhos na hora, dentro da própria mensagem — sem o pacote de dados
+    // do WinRT, que estourou COMException 0x80040064 (DV_E_FORMATETC) no Drop da janela do OTDR.
+    [DllImport("shell32.dll")] public static extern void DragAcceptFiles(IntPtr hWnd, bool fAccept);
+    [DllImport("shell32.dll", EntryPoint = "DragQueryFileW", CharSet = CharSet.Unicode)]
+    public static extern uint DragQueryFile(IntPtr hDrop, uint iFile, System.Text.StringBuilder? lpszFile, uint cch);
+    [DllImport("shell32.dll")] public static extern void DragFinish(IntPtr hDrop);
+    public const uint WM_DROPFILES = 0x0233;
+
     // ---------- área de transferência ----------
     [DllImport("user32.dll")] public static extern bool OpenClipboard(IntPtr hWndNewOwner);
     [DllImport("user32.dll")] public static extern bool CloseClipboard();
