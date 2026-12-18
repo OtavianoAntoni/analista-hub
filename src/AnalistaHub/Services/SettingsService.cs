@@ -100,6 +100,16 @@ public sealed class AppSettings
     /// </summary>
     public Dictionary<string, string> ShortcutBehavior { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    // ---- curvas OTDR (OTDR-002) ----
+    /// <summary>Colunas visíveis na tabela do painel OTDR (chaves de <c>OtdrSor.Columns</c>). Vazio = padrão.</summary>
+    public List<string> OtdrColumns { get; set; } = new();
+
+    /// <summary>true = o DTS do arquivo é UTC e vira hora desta máquina; false = mostra como o OTDR gravou.</summary>
+    public bool OtdrClockUtc { get; set; } = true;
+
+    /// <summary>Última pasta aberta no painel OTDR.</summary>
+    public string OtdrLastFolder { get; set; } = "";
+
     // ---- atualizações ----
     /// <summary>Procurar atualização sozinho, no máximo uma vez por dia.</summary>
     public bool AutoCheckUpdates { get; set; } = true;

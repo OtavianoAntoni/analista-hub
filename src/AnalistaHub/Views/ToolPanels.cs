@@ -14,6 +14,9 @@ public static class ToolPanels
     /// <summary>Id da ferramenta que abre a janela do VSC.</summary>
     public const string VscToolId = "vsc-log";
 
+    /// <summary>Id da ferramenta que abre a bancada de curvas OTDR (OTDR-001).</summary>
+    public const string OtdrToolId = "otdr";
+
     /// <summary>
     /// Abre o painel da ferramenta, já com <paramref name="value"/> quando a ferramenta aceita um
     /// valor de partida (termo da busca, número do DID).
@@ -30,6 +33,8 @@ public static class ToolPanels
         {
             if (string.Equals(tool.Id, VscToolId, StringComparison.OrdinalIgnoreCase))
                 VscLogController.Open(value, query: !string.IsNullOrWhiteSpace(value), activate: activate);
+            else if (string.Equals(tool.Id, OtdrToolId, StringComparison.OrdinalIgnoreCase))
+                OtdrController.Open(value, activate: activate);
             else
                 Services.AppPaths.Log($"painel: ferramenta {tool.Id} declara kind=panel sem painel implementado");
             return;
@@ -43,6 +48,7 @@ public static class ToolPanels
     {
         try { SsePanelController.HideAll(); } catch { }
         try { VscLogController.HideAll(); } catch { }
+        try { OtdrController.HideAll(); } catch { }
     }
 
     /// <summary>Recria os painéis abertos na troca de tema (os cartões são montados em código).</summary>
@@ -50,12 +56,14 @@ public static class ToolPanels
     {
         try { SsePanelController.Rebuild(); } catch { }
         try { VscLogController.Rebuild(); } catch { }
+        try { OtdrController.Rebuild(); } catch { }
     }
 
     /// <summary>Reaplica o tema nos painéis já abertos.</summary>
     public static void ApplyTheme()
     {
         try { VscLogController.ApplyTheme(); } catch { }
+        try { OtdrController.ApplyTheme(); } catch { }
     }
 
     /// <summary>

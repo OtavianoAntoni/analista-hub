@@ -31,7 +31,7 @@ public static class Cli
             or "--check-update" or "--download-update" or "--apply-update" or "--update-flow"
             or "--update-channels" or "--set-channel" or "--update-script"
             or "--set-rede-path" or "--sign-tools" or "--validate-rede" or "--import-rede" or "--search-sse"
-            or "--vsc-scan" or "--vsc-servers" or "--sip-probe";
+            or "--vsc-scan" or "--vsc-servers" or "--sip-probe" or "--otdr-scan";
 
     public static int Run(string[] args, ToolCatalog catalog)
     {
@@ -75,6 +75,7 @@ public static class Cli
                 output.AppendLine("  AnalistaHub.exe --update-script     imprime o apply-update.cmd que seria agendado (diagnóstico)");
                 output.AppendLine("  AnalistaHub.exe --vsc-servers \"<texto>\"  valida o texto dos servidores do VSC (uma linha por servidor)");
                 output.AppendLine("  AnalistaHub.exe --sip-probe <host[:porta]> [--timeout ms]  prova de vida do proxy SIP (OPTIONS, read-only)");
+                output.AppendLine("  AnalistaHub.exe --otdr-scan <arquivo|pasta>... [--bruto]  lê curvas .sor e imprime parâmetros e eventos (JSON)");
                 break;
 
             case "--hotkeys":
@@ -749,6 +750,60 @@ public static class Cli
                 break;
             }
 
+            case "--otdr-scan":
+            {
+                // OTDR-001: a MESMA engine do painel, sem interface. --bruto mostra a hora como o OTDR
+                // gravou (sem converter de UTC), igual à opção "Como gravada no OTDR" da janela.
+                var caminhos = args.Skip(1).Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
+                if (caminhos.Count == 0)
+                    return Fail(output, "informe arquivos ou pastas: AnalistaHub.exe --otdr-scan <arquivo|pasta>... [--bruto]");
+                var utc = !args.Contains("--bruto");
+                var arquivos = OtdrSor.ExpandPaths(caminhos);
+                var curvas = new List<object>();
+                var falhas = new List<object>();
+                foreach (var f in arquivos)
+                {
+                    try
+                    {
+                        foreach (var t in OtdrSor.ReadFile(f))
+                            curvas.Add(new
+                            {
+                                arquivo = t.Path,
+                                curva = t.IndexInFile,
+                                parametros = OtdrSor.Columns
+                                    .Select(c => new { c.Key, v = OtdrSor.Value(t, c.Key, utc) })
+                                    .Where(x => x.v.Length > 0)
+                                    .ToDictionary(x => x.Key, x => x.v),
+                                eventos = t.Events.Select(e => new
+                                {
+                                    n = e.Number,
+                                    tipo = e.Kind,
+                                    codigo = e.Code,
+                                    km = Math.Round(e.DistanceKm, 4),
+                                    perda_db = e.LossDb,
+                                    reflexao_db = e.ReflectanceDb,
+                                    db_km = e.SlopeDbKm,
+                                    comentario = e.Comment
+                                }),
+                                pontos = t.Points.Length,
+                                blocos = t.Blocks.Select(b => b.Name),
+                                avisos = t.Warnings
+                            });
+                    }
+                    catch (Exception ex) { falhas.Add(new { arquivo = f, erro = ex.Message }); }
+                }
+                output.AppendLine(Json(new
+                {
+                    ok = curvas.Count > 0,
+                    hora = utc ? "local (DTS em UTC)" : "como gravada no OTDR",
+                    arquivos = arquivos.Count,
+                    curvas,
+                    falhas
+                }, true));
+                Write(output.ToString());
+                return curvas.Count > 0 ? 0 : 1;
+            }
+
             case "--list-tools":
             {
                 var tools = catalog.Tools.Select(t => new
@@ -803,7 +858,9 @@ public static class Cli
                 if (tool.IsPanel)
                     return Fail(output,
                         $"«{tool.Id}» abre painel próprio — sem interface, use:" +
-                        "\n  AnalistaHub.exe --vsc-scan <numero> [--minutes N] [--vsc RÓTULO]");
+                        (string.Equals(tool.Id, Views.ToolPanels.OtdrToolId, StringComparison.OrdinalIgnoreCase)
+                            ? "\n  AnalistaHub.exe --otdr-scan <arquivo|pasta>... [--bruto]"
+                            : "\n  AnalistaHub.exe --vsc-scan <numero> [--minutes N] [--vsc RÓTULO]"));
 
                 // ferramenta de base local: consulta em memória, sem processo nem rede
                 if (tool.IsDataset)

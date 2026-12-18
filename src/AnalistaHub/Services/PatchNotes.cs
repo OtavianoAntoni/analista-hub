@@ -30,11 +30,18 @@ public static class PatchNotes
 
         if (!string.IsNullOrWhiteSpace(version))
         {
-            var achada = secoes.FirstOrDefault(s =>
-                s.Version == version ||
-                version.StartsWith(s.Version + ".", StringComparison.Ordinal) ||
-                s.Version.StartsWith(version + ".", StringComparison.Ordinal));
-            if (achada.Body.Length > 0) return achada.Body;
+            // O número instalado vem da AssemblyVersion (3 partes: 2.5.5) e o cabeçalho pode trazer
+            // pré-release (2.5.5-beta.1): para o changelog são a mesma versão.
+            static string Base(string v) { var i = v.IndexOf('-'); return i > 0 ? v[..i] : v; }
+            var alvo = Base(version);
+            foreach (var s in secoes)
+            {
+                var sv = Base(s.Version);
+                if (sv == version || sv == alvo ||
+                    alvo.StartsWith(sv + ".", StringComparison.Ordinal) ||
+                    sv.StartsWith(alvo + ".", StringComparison.Ordinal))
+                    return s.Body.Length > 0 ? s.Body : null;
+            }
         }
 
         return secoes[0].Body.Length > 0 ? secoes[0].Body : null;

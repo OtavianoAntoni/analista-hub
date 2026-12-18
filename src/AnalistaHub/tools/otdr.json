@@ -1,0 +1,17 @@
+{
+  "id": "otdr",
+  "name": "Curvas OTDR",
+  "category": "Fibra",
+  "kind": "panel",
+  "description": "Abre curvas OTDR (.sor) e mostra data de medição, parâmetros, eventos e o traço, sem o STV.",
+  "longDescription": "Bancada de curvas OTDR: abra arquivos .sor, uma pasta inteira ou arraste para a janela. Cada curva vira uma linha da tabela com as colunas que você escolher (data/hora, λ, pulso, comprimento, perda total, ORL, cabo, fibra, operador, equipamento…) — mostre ou oculte em Colunas ou com o clique direito no título. Selecione linhas para ver o traço (até 6 sobrepostos) e a tabela de eventos. Copiar tabela leva as colunas visíveis para o Excel.",
+  "icon": "material:timeline",
+  "inputs": [],
+  "output": {
+    "default": "clipboard",
+    "allowed": [ "clipboard" ],
+    "valueLabel": "tabela das curvas (colunas visíveis)"
+  },
+  "examples": [ "C:\\Medicoes\\CABO-01", "C:\\Medicoes\\CABO-01\\F001_1550.sor" ],
+  "notes": "Só lê: nenhum arquivo é alterado. Formatos: .sor Bellcore 1.0/2.0 e contêineres .msor. EXFO .trc, VIAVI .csor e Fluke .tst são proprietários — exporte como .sor. Diagnóstico sem interface: AnalistaHub.exe --otdr-scan <arquivo|pasta>."
+}

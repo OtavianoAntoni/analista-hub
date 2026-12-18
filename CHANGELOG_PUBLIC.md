@@ -3,6 +3,19 @@
 > Resumo para quem usa o app. Uma seção por versão, no máximo ~10 itens, agrupados por tema.
 > Sem ID interno, sem nome de arquivo, sem detalhe técnico — o texto detalhado fica no `PATCHLOG.md`.
 
+## 2.5.5-beta.1 — 16/12/2026
+
+**Novidades**
+
+- **Curvas OTDR**: janela própria que abre curvas `.sor` (e pastas inteiras) sem o STV. Cada curva
+  vira uma linha da tabela com as colunas que você escolher — data/hora, comprimento de onda, pulso,
+  comprimento da fibra, perda total, atenuação, ORL, cabo, fibra, operador, equipamento — e você
+  mostra ou oculta colunas em **Colunas** ou com o botão direito no título. Selecione linhas para ver
+  o traço sobreposto (até 6 curvas) com os eventos marcados, a tabela de eventos e todos os
+  parâmetros. **Filtrar** procura em todas as colunas visíveis e **Copiar tabela** leva as colunas
+  visíveis para o Excel. Se o equipamento gravar a hora local no arquivo, troque em **Hora** para
+  "Como gravada no OTDR".
+
 ## 2.5.4 — 16/12/2026
 
 **Correções**

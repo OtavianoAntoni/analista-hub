@@ -14,6 +14,7 @@ Baixe o instalador da última versão em **[Releases](https://github.com/Otavian
 - **MACVendor:** Devolve o Fabricante do MAC consultado
 - **Consulta SSE:** Lista Anatel com todas as siglas de cidades Brasileiras 
 - **VSC Log Monitor:** Mostra a rota, a mídia e o veredito da ligação de um número no log do VSC
+- **Curvas OTDR:** Abre curvas .sor e mostra data de medição, parâmetros (colunas escolhidas por você), eventos e o traço
 
 ## As janelas
 

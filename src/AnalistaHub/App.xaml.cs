@@ -505,6 +505,19 @@ public partial class App : Application
                 if (alvo is not null) Views.ToolPanels.Open(alvo, activate: false);
             });
 
+        // OTDR-001: `--otdr-panel` abre a bancada vazia; `--otdr "<arquivo|pasta>[;...]"` abre já lendo
+        // as curvas. Mesmo caminho da ferramenta (ToolPanels.Open), sem clique e sem roubar o foco.
+        var otdrIdx = Array.IndexOf(cliArgs, "--otdr");
+        if (cliArgs.Contains("--otdr-panel") || otdrIdx >= 0)
+        {
+            var caminhosOtdr = otdrIdx >= 0 && otdrIdx + 1 < cliArgs.Length ? cliArgs[otdrIdx + 1] : null;
+            After(900, () =>
+            {
+                var alvo = Catalog?.Find(Views.ToolPanels.OtdrToolId);
+                if (alvo is not null) Views.ToolPanels.Open(alvo, caminhosOtdr, activate: false);
+            });
+        }
+
         // VSC-006 / doc §7: `--vsc <numero> [--minutes N]` abre o painel JÁ CONSULTANDO (é o que
         // permite provar o cabeçalho com o estado do proxy sem clique), `--vsc-live [--rewind N]` abre
         // escutando. Os dois estavam documentados em docs/FERRAMENTA-VSC-LOG.md e não estavam ligados.

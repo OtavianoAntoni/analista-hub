@@ -3,6 +3,62 @@
 > Formato: o resumo conta o que mudou para quem usa; o detalhamento fica separado por
 > **Adicionados**, **Corrigido** e **Removidos**. Cada item diz como foi verificado.
 
+## 2.5.5-beta.1 — 16/12/2026
+
+**Resumo.** Ferramenta nova **Curvas OTDR** (`otdr`, `kind: "panel"`, OTDR-001/002), no mesmo molde
+do VSC Log Monitor: janela própria que lê curvas `.sor` (Bellcore 1.0/2.0) e contêineres `.msor`
+sem o STV. Uma linha por curva com as colunas que o analista escolher, traço sobreposto (até 6),
+tabela de eventos, parâmetros, avisos e escolha de fuso (UTC × como gravada). Não executa script,
+não usa rede e não altera arquivo.
+
+### Adicionados
+
+- **`tools/otdr.json`** — manifesto (`kind: "panel"`, ícone `material:timeline`, categoria `Fibra`).
+- **`Services/OtdrSor.cs`** — engine: blocos `Map`, `GenParams`, `SupParams`, `FxdParams`,
+  `KeyEvents`, `DataPts`, `Cksum`; catálogo de colunas; leitura em três passos (Map no início, outros
+  `Map\0` no arquivo, reserva por `FxdParams`); bloco truncado vira aviso, não erro.
+- **`Views/OtdrWindow.xaml(.cs)`** — janela + `OtdrController`: tabela ordenável (clique no título,
+  ocultar coluna com o botão direito), filtro em todas as colunas visíveis, `Colunas` (com **Todas** e
+  **Restaurar padrão**), abas **Eventos**, **Parâmetros** e **Avisos**, cópia da tabela/da aba, arrastar
+  arquivos ou pastas, **Hora** (`Hora local (arquivo em UTC)` × `Como gravada no OTDR`).
+- **`ToolPanels.cs`** — `OtdrToolId`, abertura por `ToolPanels.Open` (busca rápida, card, atalho).
+- **`SettingsService.cs`** — `OtdrColumns`, `OtdrClockUtc`, `OtdrLastFolder`.
+- **`--otdr-scan <arquivo|pasta> [--bruto]`** — mesma engine sem interface, JSON com parâmetros,
+  eventos, pontos e avisos; `--test otdr` aponta para ele.
+- **`--otdr-panel` / `--otdr <caminhos>`** — flags de estado para a instância de teste (`ANALISTAHUB_TESTE=1`),
+  sem clique e sem roubar foco.
+- **`docs/FERRAMENTA-OTDR.md`** — estudo do STV, formato, colunas, limites e como verificar.
+
+### Corrigido (sobre o pacote recebido)
+
+- Campo **HORA** cortava o texto da opção (`Hora local (arquivo em UTC` → `…UTC)`): largura 196 → 236 DIP.
+- O rótulo **dB** do eixo Y encostava no primeiro valor da grade; foi para o canto superior direito do
+  gráfico.
+- **Checksum 0x0000**: alguns OTDRs (curva real FOCO7000-T43F) gravam zero quando não calculam o CRC;
+  a coluna chamava isso de "não confere". Agora mostra **não gravado pelo OTDR**; "confere/não confere"
+  vale para valor gravado.
+- **`PatchNotes.Secao` estourava `NullReferenceException`** quando a versão instalada não tinha seção
+  no changelog (`FirstOrDefault` devolvendo a tupla padrão). Com o beta 2.5.5-beta.1 o aviso "O que
+  mudou" morreu no 1º start (log 15:04:38) porque o número instalado é `2.5.5` e o cabeçalho é
+  `2.5.5-beta.1`. Agora a comparação ignora o sufixo de pré-release e, sem seção, cai na mais nova.
+
+### Verificação (16/12/2026)
+
+```
+dotnet build src\AnalistaHub\AnalistaHub.csproj -c Debug          # 0 erros
+AnalistaHub.exe --check-tools                                     # ok, 5 ferramentas, 0 problemas
+AnalistaHub.exe --otdr-scan "JNE_NID RX.sor"                      # 9 eventos, 49,944 km, 24,149 dB, 1625 nm
+python build\capturar-teste.py "Analista Hub — Curvas OTDR (teste)" evidence\otdr-panel\panel2.png 3500 -- --otdr <pasta>
+```
+
+Curva real FOCO7000-T43F (v2, rev 200, 1625 nm): 3 curvas + 1 arquivo quebrado → 869 cores na
+captura, aviso "1 sem leitura (ver Avisos)", 8 eventos marcados no traço, fim de fibra em 49,9436 km.
+
+### Pendente (declarado, ver §8 do docs)
+
+- Conferir com o STV: hora (UTC × gravada), comprimento/distância dos eventos e checksum por modelo.
+- `.msor` real (contêiner JDSU); hoje só sintético.
+
 ## 2.5.4 — 16/12/2026
 
 **Resumo.** Correção da troca de pasta do atualizador (**UPD-013**). Numa instalação em uso a troca
