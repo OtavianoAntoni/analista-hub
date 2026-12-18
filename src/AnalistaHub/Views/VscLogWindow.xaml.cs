@@ -707,7 +707,6 @@ public sealed partial class VscLogWindow : Window
         _timer.Tick += OnTick;
         _timer.Start();
 
-        LiveDot.Fill = new SolidColorBrush(UiKit.Ok);
         SetStatus($"escutando {string.Join(" + ", fleet.Select(h => h.Label))} pelo número {number}…");
         AppPaths.Log($"VscLog: escuta iniciada ({string.Join(",", fleet.Select(h => h.Label))}) para {number} ({rota.Note})");
     }
@@ -741,7 +740,6 @@ public sealed partial class VscLogWindow : Window
         if (!_live && _timer is null) return;
         _live = false;
         _timer?.Stop();
-        LiveDot.Fill = new SolidColorBrush(UiKit.Unknown);
         if (ListenToggle.IsChecked == true)
         {
             ListenToggle.IsChecked = false;

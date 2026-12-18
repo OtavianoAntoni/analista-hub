@@ -27,9 +27,9 @@
 
             <!-- estado + arquivo: no cabeçalho, onde a pintura é estável em qualquer altura de janela -->
             <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Top" Margin="0,2,0,0">
+                <!-- VSC-007: saiu a bolinha (LiveDot) que ficava abaixo do X; o estado da escuta mora
+                     no texto de estado e no Toggle "Escutar" aceso -->
                 <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
-                    <Ellipse x:Name="LiveDot" Width="7" Height="7" VerticalAlignment="Center"
-                             Fill="{ThemeResource HubUnknown}" />
                     <TextBlock x:Name="StatusText" FontSize="10.5" TextAlignment="Right"
                                TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MaxWidth="560"
                                Foreground="{ThemeResource HubDimText}" />
