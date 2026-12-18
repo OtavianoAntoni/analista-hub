@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
+using Windows.System;
 
 namespace AnalistaHub.Views;
 
@@ -50,6 +51,16 @@ public sealed partial class OtdrWindow : Window
 
     // geometria do traço desenhado, para o leitor de cursor
     private double _plotX0, _plotX1, _plotY0, _plotY1, _kmMax, _dbTop, _dbBottom;
+
+    // OTDR-007: janela visível do traço (zoom/pan) e camada do cursor
+    private const double ZoomPasso = 1.25;   // por clique de roda
+    private const double ZoomMax = 20.0;     // 1× = curva inteira
+    private double _viewKm0, _viewKm1;       // faixa em km mostrada agora
+    private double _totalKm;                 // comprimento total da curva principal
+    private bool _arrastando;                // pan com o botão do meio
+    private double _panX0, _panKm0;
+    private Line? _crossLine;
+    private readonly List<Ellipse> _crossDots = new();
 
     private string? _pendingPaths;
     private bool _pendingActivate = true;
@@ -104,13 +115,24 @@ public sealed partial class OtdrWindow : Window
 
         CurveCanvas.SizeChanged += (_, _) => RenderCurve();
         CurveCanvas.PointerMoved += OnCurvePointer;
-        CurveCanvas.PointerExited += (_, _) => ReadoutText.Text = "";
+        CurveCanvas.PointerExited += (_, _) => EsconderCursor();
+        // OTDR-007: zoom pela roda (frente aproxima), pan com o botão do meio e teclado
+        CurveCanvas.PointerWheelChanged += OnCurveWheel;
+        CurveCanvas.PointerPressed += OnCurvePressed;
+        CurveCanvas.PointerReleased += OnCurveReleased;
+        CurveCanvas.PointerCaptureLost += (_, _) => _arrastando = false;
+        AddZoomAccelerator(VirtualKey.Add, 1 / ZoomPasso);
+        AddZoomAccelerator((VirtualKey)187, 1 / ZoomPasso);   // OEM_PLUS (teclado principal)
+        AddZoomAccelerator(VirtualKey.Subtract, ZoomPasso);
+        AddZoomAccelerator((VirtualKey)189, ZoomPasso);        // OEM_MINUS (teclado principal)
+        AddZoomAccelerator(VirtualKey.Home, 0);
 
         // OTDR-002: o arrasto do Explorer chega por WM_DROPFILES (FileDrop). O Drop do WinUI ficou
         // como reserva — é o caminho que estourou COMException 0x80040064 (DV_E_FORMATETC) em
         // GetStorageItemsAsync no log de 16/12/18/12; quem chegar primeiro carrega, e o LoadAsync
         // ignora caminho já lido.
-        _drop = new FileDrop(this, caminhos => _ = LoadAsync(caminhos));
+        _drop = new FileDrop(this, caminhos => _ = LoadAsync(caminhos),
+            sobre => DropHint.Visibility = sobre ? Visibility.Visible : Visibility.Collapsed);
         Closed += (_, _) => _drop?.Desligar();
         RootGrid.DragOver += (_, e) =>
         {
@@ -398,6 +420,8 @@ public sealed partial class OtdrWindow : Window
         _selected = TraceList.SelectedItems.OfType<Grid>()
             .Select(g => g.Tag).OfType<OtdrSor.Trace>()
             .OrderBy(t => _view.IndexOf(t)).ToList();
+        // seleção nova = curva nova: o zoom volta para a curva inteira
+        _viewKm0 = _viewKm1 = 0;
         RenderCurve();
         RenderDetail();
     }
@@ -576,9 +600,11 @@ public sealed partial class OtdrWindow : Window
     private void RenderCurve()
     {
         CurveCanvas.Children.Clear();
+        _crossLine = null;
+        _crossDots.Clear();
         var w = CurveCanvas.ActualWidth;
         var h = CurveCanvas.ActualHeight;
-        var traces = _selected.Where(t => t.Points.Length > 1).Take(MaxOverlay).ToList();
+        var traces = TraçosDesenhados();
 
         if (_selected.Count == 0)
         {
@@ -599,18 +625,25 @@ public sealed partial class OtdrWindow : Window
         if (_dbTop - _dbBottom < 1) _dbBottom = _dbTop - 1;
         _dbTop += 0.5;
         if (_kmMax <= 0) _kmMax = 1;
+        _totalKm = _kmMax;
+
+        // janela visível (OTDR-007): sem zoom válido, mostra a curva inteira
+        if (_viewKm1 <= _viewKm0 || _viewKm0 < -1e-9 || _viewKm1 > _totalKm + 1e-9)
+        {
+            _viewKm0 = 0; _viewKm1 = _totalKm;
+        }
 
         var dim = new SolidColorBrush(UiKit.DimText);
         var grid = new SolidColorBrush(UiKit.SubtleStroke);
 
-        // grade: 5 divisões em cada eixo
+        // grade: 5 divisões em cada eixo (o eixo X é a janela visível)
         for (var k = 0; k <= 5; k++)
         {
             var x = _plotX0 + (_plotX1 - _plotX0) * k / 5;
             var y = _plotY0 + (_plotY1 - _plotY0) * k / 5;
             CurveCanvas.Children.Add(new Line { X1 = x, X2 = x, Y1 = _plotY0, Y2 = _plotY1, Stroke = grid, StrokeThickness = 0.5 });
             CurveCanvas.Children.Add(new Line { X1 = _plotX0, X2 = _plotX1, Y1 = y, Y2 = y, Stroke = grid, StrokeThickness = 0.5 });
-            AddLabel((_kmMax * k / 5).ToString("0.##", Br), x - 12, _plotY1 + 3, dim);
+            AddLabel((_viewKm0 + (_viewKm1 - _viewKm0) * k / 5).ToString("0.##", Br), x - 12, _plotY1 + 3, dim);
             AddLabel((_dbTop - (_dbTop - _dbBottom) * k / 5).ToString("0.#", Br), 4, y - 7, dim);
         }
         AddLabel("km", _plotX1 - 14, _plotY1 + 3, dim);
@@ -619,6 +652,7 @@ public sealed partial class OtdrWindow : Window
 
         // traços: redução min/máx por coluna de pixel, para não desenhar 100 mil pontos
         LegendText.Inlines.Clear();
+        var cols = Math.Max(1, (int)(_plotX1 - _plotX0));
         for (var i = 0; i < traces.Count; i++)
         {
             var t = traces[i];
@@ -626,11 +660,13 @@ public sealed partial class OtdrWindow : Window
             var line = new Polyline { Stroke = new SolidColorBrush(color), StrokeThickness = i == 0 ? 1.4 : 1.1 };
             var pts = t.Points;
             var kmPt = KmPerPoint(t);
-            var cols = Math.Max(1, (int)(_plotX1 - _plotX0));
-            var perCol = Math.Max(1, pts.Length / cols);
-            for (var start = 0; start < pts.Length; start += perCol)
+            // só a faixa visível: com zoom em 20× isso é 1/20 dos pontos
+            var i0 = Math.Max(0, (int)Math.Floor(_viewKm0 / kmPt));
+            var i1 = Math.Min(pts.Length - 1, (int)Math.Ceiling(_viewKm1 / kmPt));
+            var perCol = Math.Max(1, (i1 - i0 + 1) / cols);
+            for (var start = i0; start <= i1; start += perCol)
             {
-                var end = Math.Min(pts.Length, start + perCol);
+                var end = Math.Min(i1 + 1, start + perCol);
                 float lo = pts[start], hi = pts[start];
                 for (var j = start + 1; j < end; j++) { if (pts[j] < lo) lo = pts[j]; if (pts[j] > hi) hi = pts[j]; }
                 var x = MapX(start * kmPt);
@@ -647,7 +683,7 @@ public sealed partial class OtdrWindow : Window
         var mark = new SolidColorBrush(UiKit.Warn);
         foreach (var ev in main.Events)
         {
-            if (ev.DistanceKm < 0 || ev.DistanceKm > _kmMax) continue;
+            if (ev.DistanceKm < _viewKm0 || ev.DistanceKm > _viewKm1) continue;
             var x = MapX(ev.DistanceKm);
             CurveCanvas.Children.Add(new Line
             {
@@ -657,9 +693,14 @@ public sealed partial class OtdrWindow : Window
             AddLabel(ev.Number.ToString(), x + 2, _plotY0, mark);
         }
 
+        MontarCursor(traces, CorDoCursor());
+
         if (_selected.Count > MaxOverlay)
-            LegendText.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = $"(+{_selected.Count - MaxOverlay} não desenhadas)" });
+            LegendText.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = $" (+{_selected.Count - MaxOverlay} não desenhadas)" });
     }
+
+    private List<OtdrSor.Trace> TraçosDesenhados() =>
+        _selected.Where(t => t.Points.Length > 1).Take(MaxOverlay).ToList();
 
     private static string Short(OtdrSor.Trace t)
     {
@@ -668,8 +709,11 @@ public sealed partial class OtdrWindow : Window
         return t.FileName + curva + lambda;
     }
 
-    private double MapX(double km) => _plotX0 + (_plotX1 - _plotX0) * Math.Clamp(km / _kmMax, 0, 1);
+    private double MapX(double km) =>
+        _plotX0 + (_plotX1 - _plotX0) * Math.Clamp((km - _viewKm0) / Math.Max(1e-9, _viewKm1 - _viewKm0), 0, 1);
     private double MapY(double db) => _plotY0 + (_plotY1 - _plotY0) * Math.Clamp((_dbTop - db) / (_dbTop - _dbBottom), 0, 1);
+    private double KmAt(double x) =>
+        _viewKm0 + (x - _plotX0) / Math.Max(1, _plotX1 - _plotX0) * (_viewKm1 - _viewKm0);
 
     private void AddLabel(string text, double x, double y, Brush brush)
     {
@@ -679,17 +723,169 @@ public sealed partial class OtdrWindow : Window
         CurveCanvas.Children.Add(tb);
     }
 
-    /// <summary>Leitor de cursor: distância e nível do traço principal sob o mouse.</summary>
+    // ------------------------------------------------------------------ cursor e zoom (OTDR-007)
+
+    /// <summary>Cor de destaque do Windows (UI-006) ajustada ao fundo do gráfico quando o contraste é baixo.</summary>
+    private static Windows.UI.Color CorDoCursor()
+    {
+        var cor = AccentTheme.CorDoSistema;
+        var fundo = UiKit.Card;
+        if (AccentTheme.Contraste(cor, fundo) >= 4.5) return cor;
+        return AccentTheme.AjustarContraste(cor, fundo, 4.5) ?? cor;
+    }
+
+    private void MontarCursor(List<OtdrSor.Trace> traces, Windows.UI.Color cor)
+    {
+        _crossLine = new Line
+        {
+            Stroke = new SolidColorBrush(cor),
+            StrokeThickness = 1,
+            StrokeDashArray = new DoubleCollection { 3, 3 },
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed
+        };
+        CurveCanvas.Children.Add(_crossLine);
+
+        foreach (var _ in traces)
+        {
+            var ponto = new Ellipse
+            {
+                Width = 4, Height = 4,
+                Fill = new SolidColorBrush(cor),
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed
+            };
+            _crossDots.Add(ponto);
+            CurveCanvas.Children.Add(ponto);
+        }
+    }
+
+    private void EsconderCursor()
+    {
+        if (_crossLine is not null) _crossLine.Visibility = Visibility.Collapsed;
+        foreach (var ponto in _crossDots) ponto.Visibility = Visibility.Collapsed;
+        ReadoutText.Text = "";
+    }
+
+    /// <summary>Leitor de cursor: traço pontilhado no X do mouse e um círculo por curva selecionada.</summary>
     private void OnCurvePointer(object sender, PointerRoutedEventArgs e)
     {
-        var main = _selected.FirstOrDefault(t => t.Points.Length > 1);
-        if (main is null || _plotX1 <= _plotX0) { ReadoutText.Text = ""; return; }
         var p = e.GetCurrentPoint(CurveCanvas).Position;
-        if (p.X < _plotX0 || p.X > _plotX1) { ReadoutText.Text = ""; return; }
-        var km = (p.X - _plotX0) / (_plotX1 - _plotX0) * _kmMax;
-        var idx = (int)Math.Round(km / KmPerPoint(main));
-        if (idx < 0 || idx >= main.Points.Length) { ReadoutText.Text = $"{km.ToString("0.000", Br)} km"; return; }
-        ReadoutText.Text = $"{km.ToString("0.000", Br)} km · {main.Points[idx].ToString("0.00", Br)} dB";
+
+        if (_arrastando)
+        {
+            var span = _viewKm1 - _viewKm0;
+            var km = _panKm0 - (p.X - _panX0) / Math.Max(1, _plotX1 - _plotX0) * span;
+            km = Math.Clamp(km, 0, Math.Max(0, _totalKm - span));
+            _viewKm0 = km; _viewKm1 = km + span;
+            RenderCurve();
+            return;
+        }
+
+        AtualizarCursor(p);
+    }
+
+    private void AtualizarCursor(Windows.Foundation.Point p)
+    {
+        var traces = TraçosDesenhados();
+        if (_crossLine is null || traces.Count == 0 || _plotX1 <= _plotX0)
+        {
+            EsconderCursor();
+            return;
+        }
+        if (p.X < _plotX0 || p.X > _plotX1)
+        {
+            EsconderCursor();
+            return;
+        }
+
+        _crossLine.Visibility = Visibility.Visible;
+        _crossLine.X1 = _crossLine.X2 = p.X;
+        _crossLine.Y1 = _plotY0;
+        _crossLine.Y2 = _plotY1;
+
+        var km = KmAt(p.X);
+        for (var i = 0; i < _crossDots.Count && i < traces.Count; i++)
+        {
+            var t = traces[i];
+            var ponto = _crossDots[i];
+            var idx = (int)Math.Round(km / KmPerPoint(t));
+            if (idx < 0 || idx >= t.Points.Length) { ponto.Visibility = Visibility.Collapsed; continue; }
+            ponto.Visibility = Visibility.Visible;
+            Canvas.SetLeft(ponto, p.X - 2);
+            Canvas.SetTop(ponto, MapY(t.Points[idx]) - 2);
+        }
+
+        var main = traces[0];
+        var indice = (int)Math.Round(km / KmPerPoint(main));
+        ReadoutText.Text = indice >= 0 && indice < main.Points.Length
+            ? $"{km.ToString("0.000", Br)} km · {main.Points[indice].ToString("0.00", Br)} dB"
+            : $"{km.ToString("0.000", Br)} km";
+    }
+
+    private void OnCurveWheel(object sender, PointerRoutedEventArgs e)
+    {
+        if (TraçosDesenhados().Count == 0) return;
+        var ponto = e.GetCurrentPoint(CurveCanvas);
+        var delta = ponto.Properties.MouseWheelDelta;
+        if (delta == 0) return;
+        ZoomBy(delta > 0 ? 1 / ZoomPasso : ZoomPasso, ponto.Position.X);
+        e.Handled = true;
+    }
+
+    /// <summary>Aproxima/afasta mantendo o km sob <paramref name="ancoraX"/> parado (ou o centro, sem ancora).</summary>
+    private void ZoomBy(double fator, double? ancoraX)
+    {
+        if (TraçosDesenhados().Count == 0 || _viewKm1 <= _viewKm0 || _totalKm <= 0) return;
+        var span = _viewKm1 - _viewKm0;
+        var novo = Math.Clamp(span * fator, _totalKm / ZoomMax, _totalKm);
+        if (Math.Abs(novo - span) < 1e-9) return;
+
+        var ancoraKm = ancoraX is double x ? KmAt(x) : (_viewKm0 + _viewKm1) / 2;
+        var razao = novo / span;
+        var inicio = Math.Clamp(ancoraKm - (ancoraKm - _viewKm0) * razao, 0, _totalKm - novo);
+        _viewKm0 = inicio;
+        _viewKm1 = inicio + novo;
+        RenderCurve();
+    }
+
+    private void ResetZoom()
+    {
+        if (_totalKm <= 0) return;
+        _viewKm0 = 0;
+        _viewKm1 = _totalKm;
+        RenderCurve();
+    }
+
+    private void AddZoomAccelerator(VirtualKey tecla, double fator)
+    {
+        var accel = new KeyboardAccelerator { Key = tecla };
+        accel.Invoked += (_, args) =>
+        {
+            if (fator <= 0) ResetZoom();
+            else ZoomBy(fator, null);
+            args.Handled = true;
+        };
+        RootGrid.KeyboardAccelerators.Add(accel);
+    }
+
+    private void OnCurvePressed(object sender, PointerRoutedEventArgs e)
+    {
+        var ponto = e.GetCurrentPoint(CurveCanvas);
+        if (!ponto.Properties.IsMiddleButtonPressed) return;
+        if (_viewKm1 - _viewKm0 >= _totalKm - 1e-9) return;   // sem zoom não há o que arrastar
+        _arrastando = true;
+        _panX0 = ponto.Position.X;
+        _panKm0 = _viewKm0;
+        CurveCanvas.CapturePointer(e.Pointer);
+        e.Handled = true;
+    }
+
+    private void OnCurveReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_arrastando) return;
+        _arrastando = false;
+        CurveCanvas.ReleasePointerCapture(e.Pointer);
     }
 
     // ------------------------------------------------------------------ detalhe

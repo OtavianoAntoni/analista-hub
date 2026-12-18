@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.UI.Xaml;
 
@@ -6,40 +7,56 @@ namespace AnalistaHub.Services;
 /// <summary>
 /// OTDR-002 — arquivos e pastas arrastados do Explorer para dentro de uma janela do HUB.
 ///
-/// Por que Win32 (CF_HDROP) e não o Drop do WinUI: no log de 16/12 e 18/12 o arrasto do Explorer
-/// pelo caminho do Windows App SDK estourou <c>COMException 0x80040064 (DV_E_FORMATETC)</c> em
+/// Por que Win32 e não o Drop do WinUI: no log de 16/12 e 18/12 o arrasto do Explorer pelo caminho
+/// do Windows App SDK estourou <c>COMException 0x80040064 (DV_E_FORMATETC)</c> em
 /// <c>DataPackageView.GetStorageItemsAsync</c> — a janela recebia o arrasto e não abria nada.
-/// Aqui o mesmo arrasto chega como <c>WM_DROPFILES</c>: <c>DragQueryFile</c> devolve os caminhos na
-/// hora, dentro da própria mensagem, sem depender do pacote de dados do WinRT.
 ///
-/// Quem recebe os caminhos é chamado na thread da interface (o WndProc roda nela). O chamador deve
-/// deduplicar: a janela do OTDR mantém o conjunto de arquivos já lidos.
+/// Aqui o arrasto é atendido por um <c>IDropTarget</c> OLE registrado na janela:
+/// <list type="bullet">
+/// <item><c>DragEnter/DragOver</c> respondem <c>DROPEFFECT_COPY</c> quando há <c>CF_HDROP</c> — é o
+/// que dá o cursor de cópia (sem isto o Explorer mostra "proibido");</item>
+/// <item><c>Drop</c> lê os caminhos direto do <c>CF_HDROP</c> com <c>DragQueryFile</c>;</item>
+/// <item><c>DragLeave</c> avisa a janela para apagar o destaque.</item>
+/// </list>
+/// O <c>WM_DROPFILES</c> (<c>DragAcceptFiles</c>) fica ligado como reserva: é o caminho clássico do
+/// shell e não custa nada; quem chegar primeiro carrega e o chamador deduplica os caminhos.
 /// </summary>
 public sealed class FileDrop
 {
     private const uint SubclasseId = 3;   // 1 atalho global · 2 bandeja · 0xACC tema
+    private const int CF_HDROP = 15;
+    private const uint TYMED_HGLOBAL = 1;
+    private const uint DROPEFFECT_COPY = 1;
 
     private readonly IntPtr _hwnd;
     private readonly Action<List<string>> _aoSoltar;
+    private readonly Action<bool>? _aoArrastar;
     private readonly UIntPtr _id;
+    private readonly AlvoDrop _alvo;
     private Native.SubclassProc? _proc;   // campo: um delegate solto seria coletado pelo GC
     private bool _ligado;
 
-    public FileDrop(Window window, Action<List<string>> aoSoltar)
+    public FileDrop(Window window, Action<List<string>> aoSoltar, Action<bool>? aoArrastar = null)
     {
         _aoSoltar = aoSoltar;
+        _aoArrastar = aoArrastar;
         _id = (UIntPtr)SubclasseId;
         _hwnd = UiKit.Hwnd(window);
+        _alvo = new AlvoDrop(this);
+
+        try { OleInitialize(IntPtr.Zero); } catch { }
+        var hr = RegisterDragDrop(_hwnd, _alvo);
+        if (hr != 0) AppPaths.Log($"FileDrop: RegisterDragDrop hr=0x{hr:X8}");
 
         _proc = WndProc;
-        Native.DragAcceptFiles(_hwnd, true);   // liga WS_EX_ACCEPTFILES
+        Native.DragAcceptFiles(_hwnd, true);   // reserva: WS_EX_ACCEPTFILES + WM_DROPFILES
         if (!Native.SetWindowSubclass(_hwnd, _proc, _id, IntPtr.Zero))
         {
-            AppPaths.Log("FileDrop: SetWindowSubclass falhou — arrastar arquivos não vai funcionar");
-            return;
+            AppPaths.Log("FileDrop: SetWindowSubclass falhou — o caminho WM_DROPFILES fica fora");
+            _proc = null;
         }
         _ligado = true;
-        AppPaths.Log($"FileDrop: ligado no hwnd=0x{_hwnd.ToInt64():X}");
+        AppPaths.Log($"FileDrop: ligado no hwnd=0x{_hwnd.ToInt64():X} (IDropTarget + WM_DROPFILES)");
     }
 
     /// <summary>Desliga o arrasto e devolve a janela ao estado anterior (chamar no Closed).</summary>
@@ -49,6 +66,7 @@ public sealed class FileDrop
         _ligado = false;
         try
         {
+            RevokeDragDrop(_hwnd);
             Native.DragAcceptFiles(_hwnd, false);
             if (_proc is not null) Native.RemoveWindowSubclass(_hwnd, _proc, _id);
         }
@@ -56,24 +74,36 @@ public sealed class FileDrop
         finally { _proc = null; }
     }
 
+    private void AvisarArrasto(bool sobre)
+    {
+        try { _aoArrastar?.Invoke(sobre); } catch { }
+    }
+
+    private static List<string> LerHdrop(IntPtr hdrop)
+    {
+        var caminhos = new List<string>();
+        var total = Native.DragQueryFile(hdrop, 0xFFFFFFFF, null, 0);
+        for (uint i = 0; i < total; i++)
+        {
+            var tamanho = Native.DragQueryFile(hdrop, i, null, 0);
+            if (tamanho == 0) continue;
+            var sb = new StringBuilder((int)tamanho + 1);
+            if (Native.DragQueryFile(hdrop, i, sb, (uint)sb.Capacity) > 0) caminhos.Add(sb.ToString());
+        }
+        return caminhos;
+    }
+
     private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, UIntPtr id, IntPtr data)
     {
         if (msg == Native.WM_DROPFILES)
         {
-            var caminhos = new List<string>();
-            try
+            List<string> caminhos;
+            try { caminhos = LerHdrop(wParam); }
+            catch (Exception ex)
             {
-                var total = Native.DragQueryFile(wParam, 0xFFFFFFFF, null, 0);   // contagem
-                for (uint i = 0; i < total; i++)
-                {
-                    var tamanho = Native.DragQueryFile(wParam, i, null, 0);
-                    if (tamanho == 0) continue;
-                    var sb = new StringBuilder((int)tamanho + 1);
-                    if (Native.DragQueryFile(wParam, i, sb, (uint)sb.Capacity) > 0)
-                        caminhos.Add(sb.ToString());
-                }
+                AppPaths.Log("FileDrop.leitura: " + ex);
+                caminhos = new List<string>();
             }
-            catch (Exception ex) { AppPaths.Log("FileDrop.leitura: " + ex); }
             finally { Native.DragFinish(wParam); }
 
             AppPaths.Log($"FileDrop: {caminhos.Count} caminho(s) recebido(s) por WM_DROPFILES");
@@ -86,4 +116,125 @@ public sealed class FileDrop
         }
         return Native.DefSubclassProc(hWnd, msg, wParam, lParam);
     }
+
+    // ------------------------------------------------------------------ IDropTarget (cursor + drop)
+
+    /// <summary>
+    /// Alvo OLE da janela. Só lê <c>CF_HDROP</c> (é o que o Explorer põe no arrasto de arquivos);
+    /// qualquer outro arrasto é recusado com <c>DROPEFFECT_NONE</c>.
+    /// </summary>
+    [ComVisible(true)]
+    [ClassInterface(ClassInterfaceType.None)]
+    private sealed class AlvoDrop : IDropTarget
+    {
+        private readonly FileDrop _dono;
+        private bool _aceitando;
+
+        public AlvoDrop(FileDrop dono) => _dono = dono;
+
+        public int DragEnter([MarshalAs(UnmanagedType.Interface)] IDataObject data, uint keyState, POINTL pt, ref uint effect)
+        {
+            var fmt = FormatHdrop;
+            _aceitando = data is not null && data.QueryGetData(ref fmt) == 0;
+            effect = _aceitando ? DROPEFFECT_COPY : 0;
+            _dono.AvisarArrasto(_aceitando);
+            return 0;
+        }
+
+        public int DragOver(uint keyState, POINTL pt, ref uint effect)
+        {
+            effect = _aceitando ? DROPEFFECT_COPY : 0;
+            return 0;
+        }
+
+        public int DragLeave()
+        {
+            _aceitando = false;
+            _dono.AvisarArrasto(false);
+            return 0;
+        }
+
+        public int Drop([MarshalAs(UnmanagedType.Interface)] IDataObject data, uint keyState, POINTL pt, ref uint effect)
+        {
+            _aceitando = false;
+            _dono.AvisarArrasto(false);
+            effect = 0;
+
+            var caminhos = new List<string>();
+            var fmt = FormatHdrop;
+            if (data is not null && data.GetData(ref fmt, out var medio) == 0)
+            {
+                try { caminhos = LerHdrop(medio.hGlobal); }
+                catch (Exception ex) { AppPaths.Log("FileDrop.Drop: " + ex.Message); }
+                finally { ReleaseStgMedium(ref medio); }
+            }
+
+            AppPaths.Log($"FileDrop: {caminhos.Count} caminho(s) recebido(s) por IDropTarget");
+            if (caminhos.Count > 0)
+            {
+                effect = DROPEFFECT_COPY;
+                try { _dono._aoSoltar(caminhos); }
+                catch (Exception ex) { AppPaths.Log("FileDrop.aoSoltar: " + ex); }
+            }
+            return 0;
+        }
+
+        private static FORMATETC FormatHdrop => new()
+        {
+            cfFormat = (ushort)CF_HDROP,
+            ptd = IntPtr.Zero,
+            dwAspect = 1,     // DVASPECT_CONTENT
+            lindex = -1,
+            tymed = TYMED_HGLOBAL
+        };
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINTL
+    {
+        public int x;
+        public int y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FORMATETC
+    {
+        public ushort cfFormat;
+        public IntPtr ptd;
+        public uint dwAspect;
+        public int lindex;
+        public uint tymed;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct STGMEDIUM
+    {
+        public uint tymed;
+        public IntPtr hGlobal;
+        public IntPtr pUnkForRelease;
+    }
+
+    [ComImport, ComVisible(true), Guid("00000122-0000-0000-C000-000000000046"),
+     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IDropTarget
+    {
+        [PreserveSig] int DragEnter([MarshalAs(UnmanagedType.Interface)] IDataObject data, uint keyState, POINTL pt, ref uint effect);
+        [PreserveSig] int DragOver(uint keyState, POINTL pt, ref uint effect);
+        [PreserveSig] int DragLeave();
+        [PreserveSig] int Drop([MarshalAs(UnmanagedType.Interface)] IDataObject data, uint keyState, POINTL pt, ref uint effect);
+    }
+
+    [ComImport, ComVisible(true), Guid("0000010e-0000-0000-C000-000000000046"),
+     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IDataObject
+    {
+        [PreserveSig] int GetData(ref FORMATETC formatetc, out STGMEDIUM medium);
+        [PreserveSig] int GetDataHere(ref FORMATETC formatetc, ref STGMEDIUM medium);
+        [PreserveSig] int QueryGetData(ref FORMATETC formatetc);
+    }
+
+    [DllImport("ole32.dll")] private static extern int RegisterDragDrop(IntPtr hwnd, IDropTarget target);
+    [DllImport("ole32.dll")] private static extern int RevokeDragDrop(IntPtr hwnd);
+    [DllImport("ole32.dll")] private static extern int OleInitialize(IntPtr reserved);
+    [DllImport("ole32.dll")] private static extern void ReleaseStgMedium(ref STGMEDIUM medium);
 }

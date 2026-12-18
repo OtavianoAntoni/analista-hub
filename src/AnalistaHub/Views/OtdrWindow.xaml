@@ -102,8 +102,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="TRAÇO" FontSize="9.5" CharacterSpacing="70"
-                               Foreground="{ThemeResource HubDimText}" />
+                    <!-- OTDR-007: o título "TRAÇO" saiu; fica só a leitura km · dB à direita -->
                     <TextBlock x:Name="ReadoutText" Grid.Column="1" FontFamily="Consolas" FontSize="10.5"
                                Foreground="{ThemeResource HubMonoValue}" />
                 </Grid>
@@ -137,5 +136,13 @@
                 </StackPanel>
             </Grid>
         </Grid>
+
+        <!-- OTDR-002: destaque da área de drop enquanto o Explorer arrasta arquivo/pasta sobre a janela -->
+        <Border x:Name="DropHint" Grid.RowSpan="3" Visibility="Collapsed" IsHitTestVisible="False"
+                Margin="6" BorderThickness="2" CornerRadius="6"
+                BorderBrush="{ThemeResource HubAccentBrush}" Background="#33000000">
+            <TextBlock Text="Solte para abrir as curvas" FontSize="16" FontWeight="SemiBold"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
     </Grid>
 </Window>
