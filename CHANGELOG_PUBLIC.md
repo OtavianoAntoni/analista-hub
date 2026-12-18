@@ -3,7 +3,7 @@
 > Resumo para quem usa o app. Uma seção por versão, no máximo ~10 itens, agrupados por tema.
 > Sem ID interno, sem nome de arquivo, sem detalhe técnico — o texto detalhado fica no `PATCHLOG.md`.
 
-## 2.5.5-beta.1 — 16/12/2026
+## 2.5.6-beta.1 — 18/12/2026
 
 **Novidades**
 
