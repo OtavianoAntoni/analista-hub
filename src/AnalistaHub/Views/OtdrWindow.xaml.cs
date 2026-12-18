@@ -56,7 +56,8 @@ public sealed partial class OtdrWindow : Window
     public OtdrWindow()
     {
         InitializeComponent();
-        Title = AppPaths.ModoDeTeste ? "Analista Hub — Curvas OTDR (teste)" : "Analista Hub — Curvas OTDR";
+        // OTDR-001: título curto + ícone do HUB no título do SO (padronizado com VSC-003)
+        UiKit.ApplyWindowIdentity(this, AppPaths.ModoDeTeste ? "Curvas OTDR (teste)" : "Curvas OTDR");
 
         // tamanho fixo, mesmo motivo da janela principal e do VSC Log (UI-004: reflow caro, área nova branca)
         try

@@ -193,6 +193,22 @@ public static class UiKit
         catch { }
     }
 
+    /// <summary>
+    /// OTDR-001 / VSC-003 — identidade da janela no Windows: barra de título, Alt+Tab e barra de
+    /// tarefas leem o mesmo AppWindow, então ícone e título são definidos juntos aqui. O título é
+    /// curto (sem o prefixo "Analista Hub —"); o cabeçalho interno da janela não é tocado (VSC-002).
+    /// </summary>
+    public static void ApplyWindowIdentity(Window window, string title)
+    {
+        window.Title = title;
+        try
+        {
+            var icon = AppPaths.IconFile;
+            if (System.IO.File.Exists(icon)) window.AppWindow.SetIcon(icon);
+        }
+        catch (Exception ex) { AppPaths.Log("UiKit.ApplyWindowIdentity: " + ex.Message); }
+    }
+
     /// <summary>Mantido para chamadas antigas: moldura escura fixa.</summary>
     public static void ApplyDarkChrome(Window window, bool round)
     {

@@ -153,7 +153,8 @@ public sealed partial class VscLogWindow : Window
     public VscLogWindow()
     {
         InitializeComponent();
-        Title = AppPaths.ModoDeTeste ? "Analista Hub — VSC Log Monitor (teste)" : "Analista Hub — VSC Log Monitor";
+        // VSC-003: título curto + ícone do HUB no título do SO (cabeçalho interno segue VSC-002)
+        UiKit.ApplyWindowIdentity(this, AppPaths.ModoDeTeste ? "VSC Log Monitor (teste)" : "VSC Log Monitor");
 
         // janela de tamanho fixo (mesmo motivo da janela principal: reflow caro e área nova branca)
         try

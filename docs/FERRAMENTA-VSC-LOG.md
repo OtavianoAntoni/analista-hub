@@ -38,7 +38,7 @@ Propriedades medidas no alvo (protótipo em `vsc-recon/vsc_scan.py`, validado em
 
 | Área | Conteúdo |
 |---|---|
-| Cabeçalho | **só** o subtítulo e, à direita, **estado** (bolinha + o que está acontecendo), o **arquivo** em uso e, depois de uma consulta, o **estado do proxy SIP da região** (`Proxy: OK (SP, 134 ms)`) — sem ícone e sem o nome da janela (VSC-002). O título do Windows (barra de tarefas e Alt+Tab) continua `Analista Hub — VSC Log Monitor` |
+| Cabeçalho | **só** o subtítulo e, à direita, **estado** (bolinha + o que está acontecendo), o **arquivo** em uso e, depois de uma consulta, o **estado do proxy SIP da região** (`Proxy: OK (SP, 134 ms)`) — sem ícone e sem o nome da janela (VSC-002). O título do Windows (barra de tarefas e Alt+Tab) é **`VSC Log Monitor`**, com o ícone do HUB (VSC-003) |
 | Controles | **Número (DID)**, origem do teste (opcional), **janela** (5/15/30/60 min), **Consultar**, **Escutar**, chips `automática` / `todos` / um por servidor — **cada chip de servidor tem o ponto de status** (verde respondeu · vermelho falhou · cinza ainda não consultado) |
 | Lista (esquerda) | uma linha por tentativa: hora, VSC, código final (verde/amarelo/vermelho), id curto, nº de rotas e linhas, marca **novo** quando veio da escuta |
 | Detalhe (direita) | origem e pedido, rotas na tabela e portabilidade, **rotas tentadas na ordem** com o código SIP (e a marca `CAUSA`), portas de áudio do relay, **CDR** e **veredito** |
