@@ -3,7 +3,7 @@
 > Formato: o resumo conta o que mudou para quem usa; o detalhamento fica separado por
 > **Adicionados**, **Corrigido** e **Removidos**. Cada item diz como foi verificado.
 
-## 2.5.5-beta.1 — 16/12/2026
+## 2.5.6-beta.1 — 18/12/2026
 
 **Resumo.** Ferramenta nova **Curvas OTDR** (`otdr`, `kind: "panel"`, OTDR-001/002), no mesmo molde
 do VSC Log Monitor: janela própria que lê curvas `.sor` (Bellcore 1.0/2.0) e contêineres `.msor`
@@ -59,7 +59,7 @@ captura, aviso "1 sem leitura (ver Avisos)", 8 eventos marcados no traço, fim d
 - Conferir com o STV: hora (UTC × gravada), comprimento/distância dos eventos e checksum por modelo.
 - `.msor` real (contêiner JDSU); hoje só sintético.
 
-### Segunda parte do lote — 18/12/2026 (mesma versão 2.5.5-beta.1)
+### Segunda parte do lote — 18/12/2026 (pedidos do patch de 18/12)
 
 **Resumo.** O `otdr` entrou no uso real e os pedidos do patch de 18/12 foram atendidos: arrasto do
 Explorer consertado de verdade, diálogo único de abrir, traço com zoom/cursor, leitor padrão de
