@@ -33,6 +33,7 @@ public sealed class FileDrop
     private readonly Action<bool>? _aoArrastar;
     private readonly UIntPtr _id;
     private readonly AlvoDrop _alvo;
+    private readonly List<IntPtr> _alvos = new();
     private Native.SubclassProc? _proc;   // campo: um delegate solto seria coletado pelo GC
     private bool _ligado;
 
@@ -45,8 +46,8 @@ public sealed class FileDrop
         _alvo = new AlvoDrop(this);
 
         try { OleInitialize(IntPtr.Zero); } catch { }
-        var hr = RegisterDragDrop(_hwnd, _alvo);
-        if (hr != 0) AppPaths.Log($"FileDrop: RegisterDragDrop hr=0x{hr:X8}");
+        RegistrarAlvos();
+        window.Activated += (_, _) => RegistrarAlvos();   // os filhos do WinUI nascem depois do ctor
 
         _proc = WndProc;
         Native.DragAcceptFiles(_hwnd, true);   // reserva: WS_EX_ACCEPTFILES + WM_DROPFILES
@@ -59,6 +60,33 @@ public sealed class FileDrop
         AppPaths.Log($"FileDrop: ligado no hwnd=0x{_hwnd.ToInt64():X} (IDropTarget + WM_DROPFILES)");
     }
 
+    /// <summary>
+    /// Registra o alvo na janela e nos filhos do WinUI. Os filhos são obrigatórios: dentro da área
+    /// cliente o Explorer cai no <c>DesktopChildSiteBridge</c>/<c>InputSiteWindowClass</c>, e o OLE
+    /// só enxerga o alvo registrado no HWND que está sob o cursor — sem isso o cursor vira
+    /// "proibido" assim que o arrasto entra no conteúdo (só a moldura mostrava o de cópia).
+    /// </summary>
+    private void RegistrarAlvos()
+    {
+        var janelas = new List<IntPtr> { _hwnd };
+        EnumChildWindows(_hwnd, (h, _) => { janelas.Add(h); return true; }, IntPtr.Zero);
+
+        var novos = 0;
+        foreach (var h in janelas)
+        {
+            if (_alvos.Contains(h)) continue;
+            var hr = RegisterDragDrop(h, _alvo);
+            if (hr == 0)
+            {
+                _alvos.Add(h);
+                novos++;
+            }
+            else if (hr != unchecked((int)0x80040101))   // DRAGDROP_E_ALREADYREGISTERED
+                AppPaths.Log($"FileDrop: RegisterDragDrop hwnd=0x{h.ToInt64():X} hr=0x{hr:X8}");
+        }
+        if (novos > 0) AppPaths.Log($"FileDrop: alvo OLE registrado em {_alvos.Count} janela(s) ({novos} nova(s))");
+    }
+
     /// <summary>Desliga o arrasto e devolve a janela ao estado anterior (chamar no Closed).</summary>
     public void Desligar()
     {
@@ -66,7 +94,8 @@ public sealed class FileDrop
         _ligado = false;
         try
         {
-            RevokeDragDrop(_hwnd);
+            foreach (var h in _alvos) RevokeDragDrop(h);
+            _alvos.Clear();
             Native.DragAcceptFiles(_hwnd, false);
             if (_proc is not null) Native.RemoveWindowSubclass(_hwnd, _proc, _id);
         }
@@ -237,4 +266,7 @@ public sealed class FileDrop
     [DllImport("ole32.dll")] private static extern int RevokeDragDrop(IntPtr hwnd);
     [DllImport("ole32.dll")] private static extern int OleInitialize(IntPtr reserved);
     [DllImport("ole32.dll")] private static extern void ReleaseStgMedium(ref STGMEDIUM medium);
+
+    private delegate bool EnumProc(IntPtr hwnd, IntPtr lparam);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr pai, EnumProc cb, IntPtr lparam);
 }
