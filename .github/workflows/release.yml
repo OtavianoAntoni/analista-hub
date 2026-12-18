@@ -225,6 +225,16 @@ jobs:
           try { Invoke-RestMethod -Uri "$api?ref=beta" -Headers $headers -TimeoutSec 60 | Out-Null }
           catch { $existe = $false }
           $corpo = @{ branch = 'beta'; content = $json; commit_message = "canal beta: manifesto $versao ($tag)" } | ConvertTo-Json
-          Invoke-RestMethod -Method $(if ($existe) { 'Put' } else { 'Post' }) -Uri $api -Headers $headers -ContentType 'application/json' -Body $corpo -TimeoutSec 120 | Out-Null
+          # POST cria o arquivo; PUT atualiza. A checagem de existencia acima pode falhar por
+          # timeout/limite e mandar um POST para arquivo que ja existe (400 "A file with this name
+          # already exists") — nesse caso, atualiza com PUT.
+          try {
+            Invoke-RestMethod -Method $(if ($existe) { 'Put' } else { 'Post' }) -Uri $api -Headers $headers -ContentType 'application/json' -Body $corpo -TimeoutSec 120 | Out-Null
+          }
+          catch {
+            if ($existe) { throw }
+            Write-Host "POST recusado ($($_.Exception.Message)) — atualizando o manifesto com PUT"
+            Invoke-RestMethod -Method 'Put' -Uri $api -Headers $headers -ContentType 'application/json' -Body $corpo -TimeoutSec 120 | Out-Null
+          }
           Write-Host "manifesto beta gravado no GitLab (branch beta): versao $versao"
 
