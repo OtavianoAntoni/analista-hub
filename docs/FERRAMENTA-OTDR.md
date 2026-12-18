@@ -108,8 +108,7 @@ truncado vira **aviso**, não erro: a curva entra com o que foi lido.
 
 | Área | Conteúdo |
 |---|---|
-| Cabeçalho | o que o painel faz e, à direita, o **estado**: `N curvas de M arquivos · X no filtro · Y sem leitura` com a bolinha (verde lido, amarelo com aviso) |
-| Controles | **Abrir arquivos…**, **Abrir pasta…**, **Colunas**, **Filtrar** (procura em todas as colunas visíveis), **Hora**, **Copiar tabela**, **Limpar**. Arrastar arquivos ou pastas para a janela também abre |
+| Controles | **Abrir…** (SplitButton: a ação abre arquivos `.sor`/`.msor`, a seta oferece **Escolher pasta…**), **Colunas**, **Filtrar** (procura em todas as colunas visíveis), **Hora**, **Copiar tabela**, **Limpar**. Arrastar arquivos ou pastas para a janela também abre (OTDR-002) |
 | Tabela | uma linha por curva; clique no título ordena (▲/▼); **clique direito no título oculta a coluna**; seleção múltipla com Ctrl/Shift; ⚠ no nome quando há aviso |
 | Traço | curvas selecionadas sobrepostas (até 6, cores na legenda), eventos da primeira marcados em linha tracejada com o número, leitura `km · dB` sob o mouse |
 | Abas | **Eventos** (tabela), **Parâmetros** (todos, agrupados, texto selecionável), **Avisos** (arquivos não lidos, blocos truncados, checksum) — **copiar** leva a aba aberta |

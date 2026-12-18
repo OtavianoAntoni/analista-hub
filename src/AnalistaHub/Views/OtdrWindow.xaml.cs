@@ -84,8 +84,8 @@ public sealed partial class OtdrWindow : Window
         rowStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Left));
         TraceList.ItemContainerStyle = rowStyle;
 
-        OpenFilesButton.Click += async (_, _) => await PickFilesAsync();
-        OpenFolderButton.Click += async (_, _) => await PickFolderAsync();
+        OpenButton.Click += async (_, _) => await PickFilesAsync();
+        OpenFolderItem.Click += async (_, _) => await PickFolderAsync();
         ClearButton.Click += (_, _) => ClearAll();
         CopyTableButton.Click += (_, _) => CopyTable();
         CopyDetailButton.Click += (_, _) => CopyDetail();
@@ -391,7 +391,6 @@ public sealed partial class OtdrWindow : Window
             EmptyText.Text = "Nenhuma curva casa com o filtro.";
             EmptyText.Visibility = Visibility.Visible;
         }
-        UpdateStatus();
     }
 
     private void OnSelectionChanged()
@@ -451,7 +450,11 @@ public sealed partial class OtdrWindow : Window
             if (files is null || files.Count == 0) return;
             await LoadAsync(files.Select(f => f.Path).ToList());
         }
-        catch (Exception ex) { AppPaths.Log("Otdr.PickFiles: " + ex.Message); SetStatus("Não foi possível abrir o seletor de arquivos.", UiKit.Bad); }
+        catch (Exception ex)
+        {
+            AppPaths.Log("Otdr.PickFiles: " + ex.Message);
+            RegistrarAviso("(seletor de arquivos)", "não foi possível abrir o seletor de arquivos");
+        }
     }
 
     private async Task PickFolderAsync()
@@ -467,7 +470,11 @@ public sealed partial class OtdrWindow : Window
             SettingsService.Save();
             await LoadAsync(new List<string> { folder.Path });
         }
-        catch (Exception ex) { AppPaths.Log("Otdr.PickFolder: " + ex.Message); SetStatus("Não foi possível abrir o seletor de pastas.", UiKit.Bad); }
+        catch (Exception ex)
+        {
+            AppPaths.Log("Otdr.PickFolder: " + ex.Message);
+            RegistrarAviso("(seletor de pastas)", "não foi possível abrir o seletor de pastas");
+        }
     }
 
     /// <summary>Caminhos separados por ';' ou quebra de linha (valor vindo da busca, do atalho ou de --otdr).</summary>
@@ -479,8 +486,7 @@ public sealed partial class OtdrWindow : Window
     {
         if (_busy || paths.Count == 0) return;
         _busy = true;
-        OpenFilesButton.IsEnabled = OpenFolderButton.IsEnabled = false;
-        SetStatus("Lendo curvas…", UiKit.Unknown);
+        OpenButton.IsEnabled = false;
 
         try
         {
@@ -511,17 +517,18 @@ public sealed partial class OtdrWindow : Window
             // a primeira curva nova já aparece selecionada: o analista vê o traço sem clicar
             if (_selected.Count == 0 && TraceList.Items.Count > 0) TraceList.SelectedIndex = 0;
             if (files.Count == 0 && naoSuportados.Count == 0)
-                SetStatus(paths.Count > 0 ? "Nenhum .sor novo nesses caminhos." : "Nada para abrir.", UiKit.Warn);
+                RegistrarAviso("(caminhos abertos)",
+                    paths.Count > 0 ? "nenhum .sor novo nesses caminhos" : "nada para abrir");
         }
         catch (Exception ex)
         {
             AppPaths.Log("Otdr.Load: " + ex);
-            SetStatus("Falha ao ler: " + ex.Message, UiKit.Bad);
+            RegistrarAviso("(leitura)", "falha ao ler: " + ex.Message);
         }
         finally
         {
             _busy = false;
-            OpenFilesButton.IsEnabled = OpenFolderButton.IsEnabled = true;
+            OpenButton.IsEnabled = true;
         }
     }
 
@@ -538,21 +545,18 @@ public sealed partial class OtdrWindow : Window
         RenderDetail();
     }
 
-    private void UpdateStatus()
+    /// <summary>
+    /// OTDR-005: o painel não tem mais indicador de estado no topo. O que precisa ficar visível vai
+    /// para a linha da tabela, para a aba Avisos e para o texto do estado vazio; o resto é log.
+    /// </summary>
+    private void RegistrarAviso(string arquivo, string problema)
     {
-        if (_traces.Count == 0 && _failures.Count == 0) { SetStatus("Nenhuma curva aberta", UiKit.Unknown); return; }
-        var arquivos = _traces.Select(t => t.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-        var txt = $"{_traces.Count} curva{(_traces.Count == 1 ? "" : "s")} de {arquivos} arquivo{(arquivos == 1 ? "" : "s")}";
-        if (_view.Count != _traces.Count) txt += $" · {_view.Count} no filtro";
-        if (_failures.Count > 0) txt += $" · {_failures.Count} sem leitura (ver Avisos)";
-        SetStatus(txt, _failures.Count > 0 ? UiKit.Warn : UiKit.Ok);
+        _failures.Add((arquivo, problema));
+        AppPaths.Log("Otdr: " + problema);
+        RenderDetail();
     }
 
-    private void SetStatus(string text, Windows.UI.Color color)
-    {
-        StatusText.Text = text;
-        StateDot.Fill = new SolidColorBrush(color);
-    }
+    private static void SetStatus(string text, Windows.UI.Color color) => AppPaths.Log("Otdr: " + text);
 
     // ------------------------------------------------------------------ traço
 
@@ -948,7 +952,7 @@ public sealed partial class OtdrWindow : Window
             var h = Math.Min((int)Math.Round(HeightDip * scale), (bottom - top) - (int)Math.Round(48 * scale));
             var x = left + Math.Max(0, (right - left - w) / 2);
             var y = top + Math.Max(0, (bottom - top - h) / 2);
-            if (AppPaths.ModoDeTeste) { x = -32000; y = -32000; }
+            if (AppPaths.ModoDeTeste && !AppPaths.ModoDeTesteNaTela) { x = -32000; y = -32000; }
             AppWindow.Move(new PointInt32(x, y));
             AppWindow.ResizeClient(new SizeInt32(w, h));
         }

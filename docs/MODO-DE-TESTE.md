@@ -26,6 +26,20 @@ $env:ANALISTAHUB_TESTE = '1'
 
 O modo **não** muda nada no build de produção: é ligado só pela variável de ambiente.
 
+### Gesto que não dá para automatizar (janela na tela)
+
+Para provar com a mão um gesto (arrastar um `.sor` do Explorer para a janela do `otdr`, por
+exemplo), some `ANALISTAHUB_TESTE_TELA=1`:
+
+```powershell
+$env:ANALISTAHUB_TESTE = '1'
+$env:ANALISTAHUB_TESTE_TELA = '1'
+& .\AnalistaHub.exe --otdr-panel
+```
+
+Continua sendo a instância de teste (mutex, pasta de dados, sem bandeja e sem atalho global); só as
+janelas nascem **na tela** e não em `-32000,-32000`.
+
 ## Capturar
 
 ```bash

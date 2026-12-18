@@ -153,6 +153,14 @@ public static class AppPaths
     /// </summary>
     public static bool ModoDeTeste { get; } = LerModoDeTeste();
 
+    /// <summary>
+    /// Modo de teste com as janelas NA TELA: para o dono provar com a mão um gesto que não dá para
+    /// automatizar (arrastar um arquivo do Explorer, por exemplo). Continua sendo instância de
+    /// teste — mutex próprio, pasta de dados própria, sem bandeja e sem atalho global.
+    /// </summary>
+    public static bool ModoDeTesteNaTela =>
+        ModoDeTeste && Environment.GetEnvironmentVariable("ANALISTAHUB_TESTE_TELA")?.Trim() == "1";
+
     private static bool LerModoDeTeste()
     {
         var valor = Environment.GetEnvironmentVariable(VariavelModoDeTeste);

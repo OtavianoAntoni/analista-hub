@@ -184,7 +184,7 @@ public partial class App : Application
 
         // Modo de teste (docs/MODO-DE-TESTE.md): a janela existe e renderiza (PrintWindow a captura),
         // mas vai para fora da tela — quem está trabalhando na máquina não é interrompido.
-        if (AppPaths.ModoDeTeste)
+        if (AppPaths.ModoDeTeste && !AppPaths.ModoDeTesteNaTela)
         {
             MainWin.DispatcherQueue.TryEnqueue(() =>
             {

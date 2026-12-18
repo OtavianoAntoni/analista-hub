@@ -13,34 +13,13 @@
     <Grid x:Name="RootGrid" Background="{ThemeResource HubPageBackground}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="290" />
         </Grid.RowDefinitions>
 
-        <!-- cabeçalho: o que o painel faz e, à direita, o estado da última leitura -->
-        <Grid Padding="18,14,18,6" ColumnSpacing="10">
+        <!-- controles (OTDR-004/005: a descrição do topo e o indicador de estado saíram) -->
+        <Grid Padding="18,14,18,10" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <TextBlock Style="{StaticResource HubSubtitle}" FontSize="11.5"
-                       Text="Curvas OTDR (.sor): data de medição, parâmetros, eventos e o traço. Arraste arquivos ou pastas para cá." />
-
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
-                <Ellipse x:Name="StateDot" Width="7" Height="7" VerticalAlignment="Center"
-                         Fill="{ThemeResource HubUnknown}" />
-                <TextBlock x:Name="StatusText" FontSize="10.5" TextAlignment="Right" MaxWidth="520"
-                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
-                           Foreground="{ThemeResource HubDimText}" Text="Nenhuma curva aberta" />
-            </StackPanel>
-        </Grid>
-
-        <!-- controles -->
-        <Grid Grid.Row="1" Padding="18,4,18,10" ColumnSpacing="8">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -49,21 +28,27 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <Button x:Name="OpenFilesButton" Content="Abrir arquivos…" FontSize="12.5" FontWeight="SemiBold"
-                    Style="{StaticResource AccentButtonStyle}" Padding="14,6" VerticalAlignment="Bottom" />
-            <Button x:Name="OpenFolderButton" Grid.Column="1" Content="Abrir pasta…" FontSize="12.5"
-                    Padding="14,6" VerticalAlignment="Bottom" />
+            <!-- OTDR-003: um botão só para arquivos e pasta — o WinRT não tem seletor misto, então
+                 a ação principal abre arquivos e a seta oferece "Escolher pasta…". -->
+            <SplitButton x:Name="OpenButton" Content="Abrir…" FontSize="12.5" Padding="14,6"
+                         VerticalAlignment="Bottom">
+                <SplitButton.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                        <MenuFlyoutItem x:Name="OpenFolderItem" Text="Escolher pasta…" />
+                    </MenuFlyout>
+                </SplitButton.Flyout>
+            </SplitButton>
             <!-- OTDR-002: escolha das colunas (parâmetros) — o flyout é montado em código -->
-            <Button x:Name="ColumnsButton" Grid.Column="2" Content="Colunas" FontSize="12.5"
+            <Button x:Name="ColumnsButton" Grid.Column="1" Content="Colunas" FontSize="12.5"
                     Padding="14,6" VerticalAlignment="Bottom" />
 
-            <StackPanel Grid.Column="3" Spacing="2" Margin="8,0,0,0">
+            <StackPanel Grid.Column="2" Spacing="2" Margin="8,0,0,0">
                 <TextBlock Text="FILTRAR" FontSize="9.5" CharacterSpacing="70"
                            Foreground="{ThemeResource HubDimText}" />
                 <TextBox x:Name="FilterBox" FontSize="12.5" PlaceholderText="arquivo, cabo, fibra, data…" />
             </StackPanel>
 
-            <StackPanel Grid.Column="4" Spacing="2">
+            <StackPanel Grid.Column="3" Spacing="2">
                 <TextBlock Text="HORA" FontSize="9.5" CharacterSpacing="70"
                            Foreground="{ThemeResource HubDimText}" />
                 <ComboBox x:Name="ClockBox" Width="236" FontSize="12.5">
@@ -72,15 +57,15 @@
                 </ComboBox>
             </StackPanel>
 
-            <Button x:Name="CopyTableButton" Grid.Column="5" Content="Copiar tabela" FontSize="12.5"
+            <Button x:Name="CopyTableButton" Grid.Column="4" Content="Copiar tabela" FontSize="12.5"
                     Padding="12,6" VerticalAlignment="Bottom" />
-            <Button x:Name="ClearButton" Grid.Column="6" Content="Limpar" FontSize="12.5"
+            <Button x:Name="ClearButton" Grid.Column="5" Content="Limpar" FontSize="12.5"
                     Padding="12,6" VerticalAlignment="Bottom" />
         </Grid>
 
         <!-- tabela das curvas: cabeçalho e linhas montados em código a partir das colunas visíveis.
              O ScrollViewer de fora rola na horizontal; a lista rola na vertical. -->
-        <Grid Grid.Row="2" BorderThickness="0,1,0,1" BorderBrush="{ThemeResource HubStroke}">
+        <Grid Grid.Row="1" BorderThickness="0,1,0,1" BorderBrush="{ThemeResource HubStroke}">
             <ScrollViewer x:Name="TableScroll" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
                           VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
                 <Grid x:Name="TableGrid" HorizontalAlignment="Left">
@@ -100,7 +85,7 @@
         </Grid>
 
         <!-- detalhe da seleção: traço à esquerda, eventos/parâmetros/avisos à direita -->
-        <Grid Grid.Row="3">
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="470" />
