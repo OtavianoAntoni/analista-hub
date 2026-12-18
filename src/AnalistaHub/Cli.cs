@@ -48,7 +48,7 @@ public static class Cli
         switch (command)
         {
             case "--version":
-                output.AppendLine(Json(new { ok = true, version = typeof(App).Assembly.GetName().Version?.ToString(3) }));
+                output.AppendLine(Json(new { ok = true, version = UpdateService.CurrentVersion }));
                 break;
 
             case "--help":

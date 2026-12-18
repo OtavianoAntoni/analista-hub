@@ -30,8 +30,13 @@ public static class PatchNotes
 
         if (!string.IsNullOrWhiteSpace(version))
         {
-            // O número instalado vem da AssemblyVersion (3 partes: 2.5.5) e o cabeçalho pode trazer
-            // pré-release (2.5.5-beta.1): para o changelog são a mesma versão.
+            // 1) cabeçalho idêntico, sufixo incluso (2.5.6-beta.2 tem a sua própria seção)
+            foreach (var s in secoes)
+                if (string.Equals(s.Version, version, StringComparison.OrdinalIgnoreCase))
+                    return s.Body.Length > 0 ? s.Body : null;
+
+            // 2) mesmo número-base: versão instalada sem sufixo × cabeçalho com pré-release
+            // (2.5.5 instalada × 2.5.5-beta.1 no changelog) — para o changelog são a mesma versão.
             static string Base(string v) { var i = v.IndexOf('-'); return i > 0 ? v[..i] : v; }
             var alvo = Base(version);
             foreach (var s in secoes)

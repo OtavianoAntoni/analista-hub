@@ -62,7 +62,9 @@ jobs:
 
           # canal vem da TAG (fonte única): sufixo -beta/-rc = beta, senão main
           $canal = if ($tagSemV -match '-(beta|rc)\.') { 'beta' } else { 'main' }
-          $version = ($tagSemV -split '-')[0]
+          # A VERSÃO VAI COM O SUFIXO: é o que permite manter o mesmo número e distinguir
+          # 2.5.6-beta.1 de 2.5.6-beta.2 no atualizador (o app lê do AssemblyInformationalVersion).
+          $version = $tagSemV
 
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=v$tagSemV" >> $env:GITHUB_OUTPUT

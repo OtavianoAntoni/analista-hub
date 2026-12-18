@@ -37,6 +37,10 @@ verificável em `config.local.json` e impede os dois de divergirem.
 
 - **Pré-release só no canal que a publica.** No `main` um manifesto `-beta`/`-rc` é recusado; no `beta`
   é oferecido normalmente (ordenação SemVer: `2.5.0-beta.1 < 2.5.0`).
+- **A versão publicada carrega o sufixo** (`2.5.6-beta.2`): o `latest.json` e a versão embutida no
+  executável (`AssemblyInformationalVersion`) usam a mesma forma, então dá para manter o número e
+  subir só o beta (`beta.1` → `beta.2`). Só o `VIProductVersion` do instalador continua numérico
+  (4 números); o texto do Setup e o `ProductVersion` mostram o sufixo.
 - **Sem rebaixamento silencioso.** Canal com versão anterior à instalada não baixa nada; a tela mostra
   a versão e o botão só instala depois de confirmação.
 - **Troca de canal limpa o estado do canal antigo:** pacote baixado em `%LOCALAPPDATA%\AnalistaHub\update`,

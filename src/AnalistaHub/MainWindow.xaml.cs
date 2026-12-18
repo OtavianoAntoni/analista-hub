@@ -3091,7 +3091,7 @@ public sealed partial class MainWindow : Window
 
         // sobre
         var about = new StackPanel { Spacing = 6 };
-        var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
+        var version = UpdateService.CurrentVersion;
         about.Children.Add(Muted($"Analista Hub {version} · Windows App SDK + WinUI 3 · sem administrador"));
         about.Children.Add(Muted("Ferramentas são scripts; o HUB só orquestra entrada, execução e apresentação."));
         var log = new Button { Content = "Abrir log" };

@@ -27,7 +27,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $version = $Version.Trim().TrimStart('v', 'V')
-if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "versão inválida: '$Version' (use 2.2.1)" }
+if ($version -notmatch '^\d+\.\d+\.\d+(-(beta|rc)\.\d+)?$') { throw "versão inválida: '$Version' (use 2.2.1 ou 2.2.1-beta.1)" }
+# VIProductVersion exige 4 números: o sufixo de pré-release fica só no texto (ProductVersion,
+# nome do Setup, BrandingText) e não entra no campo numérico do recurso de versão.
+$versionNum = (($version -split '-')[0]) + '.0'
 
 $outDir = if ([System.IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path $root $Out }
 $srcDir = Join-Path $root 'build\installer'
@@ -78,6 +81,7 @@ Copy-Item $ico (Join-Path $srcDir 'app.ico') -Force
 
 $defines = @(
     "/DVERSION=$version",
+    "/DVERSIONNUM=$versionNum",
     "/DASSET_URL=$AssetUrl",
     "/DASSET_SHA256=$Sha256",
     "/DASSET_SIZE=$Size"

@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -125,8 +126,32 @@ public static class UpdateService
     /// <summary>Última verificação desta sessão (a tela de Configurações mostra isso sem reconsultar).</summary>
     public static UpdateCheck? LastCheck { get; set; }
 
-    public static string CurrentVersion =>
-        typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+    public static string CurrentVersion => VersaoEmbutida();
+
+    /// <summary>
+    /// Versão embutida no executável, <b>com</b> o sufixo de pré-release (ex.: <c>2.5.6-beta.2</c>).
+    ///
+    /// Antes só o <c>AssemblyVersion</c> (3 partes) era lido, então duas betas do mesmo número —
+    /// <c>2.5.6-beta.1</c> e <c>2.5.6-beta.2</c> — respondiam "2.5.6" e o atualizador não via
+    /// diferença entre elas. O metadado de build (<c>+hash</c>) sai fora: ele muda a cada commit e
+    /// não faz parte da versão comparada.
+    /// </summary>
+    public static string VersaoEmbutida()
+    {
+        var asm = typeof(App).Assembly;
+        try
+        {
+            var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (!string.IsNullOrWhiteSpace(info))
+            {
+                var mais = info.IndexOf('+');
+                var v = (mais > 0 ? info[..mais] : info).Trim();
+                if (v.Length > 0) return v;
+            }
+        }
+        catch { /* cai na AssemblyVersion */ }
+        return asm.GetName().Version?.ToString(3) ?? "0.0.0";
+    }
 
     /// <summary>Canal efetivo (o primeiro da cadeia) — usado em telas e diagnóstico.</summary>
     public static string FeedUrl => Channels()[0].FeedUrl;

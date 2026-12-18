@@ -29,6 +29,10 @@ ${Using:StrFunc} StrStr
 !ifndef VERSION
   !define VERSION "0.0.0"
 !endif
+; VERSION pode trazer sufixo de pré-release (2.5.6-beta.2); VIProductVersion exige 4 numeros.
+!ifndef VERSIONNUM
+  !define VERSIONNUM "0.0.0.0"
+!endif
 !ifndef CHANNEL
   !define CHANNEL "https://github.com/OtavianoAntoni/analista-hub/releases/latest/download/latest.json"
 !endif
@@ -57,10 +61,10 @@ ShowInstDetails show
 ShowUninstDetails show
 BrandingText "${APPNAME} ${VERSION}"
 
-VIProductVersion "${VERSION}.0"
+VIProductVersion "${VERSIONNUM}"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "FileVersion" "${VERSION}.0"
+VIAddVersionKey "FileVersion" "${VERSIONNUM}"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"
 VIAddVersionKey "FileDescription" "Instalador do ${APPNAME}"
 VIAddVersionKey "LegalCopyright" ""

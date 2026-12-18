@@ -3,7 +3,7 @@
 > Formato: o resumo conta o que mudou para quem usa; o detalhamento fica separado por
 > **Adicionados**, **Corrigido** e **Removidos**. Cada item diz como foi verificado.
 
-## 2.5.6-beta.1 — 18/12/2026
+## 2.5.6-beta.2 — 18/12/2026
 
 **Resumo.** Ferramenta nova **Curvas OTDR** (`otdr`, `kind: "panel"`, OTDR-001/002), no mesmo molde
 do VSC Log Monitor: janela própria que lê curvas `.sor` (Bellcore 1.0/2.0) e contêineres `.msor`
@@ -159,6 +159,19 @@ powershell -File build\uia-dump.ps1 -Flags '--page','home'    # dot do vsc-log a
   respondendo.
 - Captura por `PrintWindow` sai branca em monitor 125% com a janela fora da tela (limitação
   conhecida, ver `uia-dump.ps1`); as provas dessa rodada usam UIA + log.
+
+### Corrigido (2.5.6-beta.2 — atualização entre betas do mesmo número)
+
+- **Duas betas do mesmo número eram indistinguíveis.** Até aqui três lugares descartavam o sufixo: o
+  CI (manifesto `2.5.5` para a tag `v2.5.5-beta.1`), o `package-release.ps1` (recusava versão com
+  sufixo) e o app (`UpdateService.CurrentVersion` lia só `AssemblyVersion`, 3 partes). Com o `2.5.5`
+  já instalado e o manifesto em `2.5.5`, `--check-update` respondia "versão mais recente" e a release
+  não chegava a ninguém. Agora o sufixo segue do `.csproj` (`Version`) →
+  `AssemblyInformationalVersion` → `latest.json` → nome do zip/Setup: dá para manter o mesmo número e
+  subir só o beta (`beta.1` → `beta.2`). O `VIProductVersion` do instalador continua 4 números (ganhou
+  `${VERSIONNUM}`). `PatchNotes.Secao` casa primeiro o cabeçalho idêntico (com sufixo) e depois o
+  número-base. Prova: `--version` do build Debug → `2.5.6-beta.1`; instalada `2.5.6-beta.1` ×
+  manifesto `2.5.6-beta.2` → `atualizacao: true`.
 
 ## 2.5.4 — 16/12/2026
 

@@ -25,7 +25,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $version = $Version.Trim().TrimStart('v', 'V')
-if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "versão inválida: '$Version' (use 0.2.0)" }
+if ($version -notmatch '^\d+\.\d+\.\d+(-(beta|rc)\.\d+)?$') { throw "versão inválida: '$Version' (use 0.2.0 ou 0.2.0-beta.1)" }
 if (-not $AssetName) { $AssetName = "AnalistaHub-$version-win-x64.zip" }
 if (-not $BaseUrl) { $BaseUrl = "https://github.com/$Repo/releases/download/v$version/" }
 if (-not $BaseUrl.EndsWith('/')) { $BaseUrl += '/' }
